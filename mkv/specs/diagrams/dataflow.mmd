@@ -1,0 +1,50 @@
+flowchart TD
+    subgraph InputPhase["1. Input & Discovery Phase"]
+        A1["User Drag & Drop / File Dialog"] --> A2["scan_paths(paths, exts, recursive)"]
+        A2 --> A3["Scanner (files.rs)\nRecursive directory walk\nPrunes backup folders"]
+        A3 -->|Tauri Channel on_batch| A4["Queue View (queue.js)\nProgressive rendering & stats"]
+    end
+
+    subgraph InspectionPhase["2. Inspection & Parameterization"]
+        A4 --> B1["User selects item / configures options"]
+        B1 --> B2{"Tool Type?"}
+        B2 -->|Tracks & Props| B3["mkv_identify(path)\nmkvmerge -J"]
+        B3 --> B4["Track Editor (tools.js)\nTracks, codecs, flags, names"]
+        B2 -->|Add Subtitles / Audio| B5["mux_preview(files)\nSidecar discovery (.srt, .mka)"]
+        B2 -->|Custom Preset| B6["preset_parse(source, optionsFile, args)"]
+    end
+
+    subgraph DispatchPhase["3. Job Dispatch & Scheduling"]
+        B4 & B5 & B6 & B2 --> C1["start_job(kind, files, options)"]
+        C1 --> C2["JobRegistry::create(&app, &kind)"]
+        C2 --> C3["Spawn Background OS Thread"]
+        C3 --> C4["Rayon ThreadPool\n(Bounded by parallel_files / threads)"]
+    end
+
+    subgraph ExecutionPhase["4. Worker Execution Loop (per file)"]
+        C4 --> D1["ctx.wait_if_paused() & is_cancelled()"]
+        D1 --> D2["TempFile::sibling(file) or temp_dir"]
+        D2 --> D3{"Execution Method"}
+        D3 -->|External Tool| D4["process::run(cmd)\nHidden flags, stdout/stderr pump"]
+        D4 -->|Parse lines| D5["parse_progress(line)"]
+        D5 -->|Throttled 0.5% steps| D6["ctx.progress(index, pct)"]
+        D6 -->|Tauri emit 'job'| D7["UI Page Progress Bar"]
+
+        D3 -->|In-Process Rust| D8["Image/Audio/Subtitles Processing"]
+        D8 --> D6
+    end
+
+    subgraph FinalizationPhase["5. Atomic File Finalization"]
+        D3 -->|Tool / Worker Success| E1["TempFile::finalize(policy, backup_dir)"]
+        E1 --> E2{"Original Policy"}
+        E2 -->|Backup / Folder| E3["Move original to backup dir\nStamp folder with trash icon"]
+        E2 -->|Recycle| E4["Move original to Windows Recycle Bin"]
+        E2 -->|Keep| E5["Leave original untouched"]
+        E3 & E4 & E5 --> E6["Atomic Rename: temp file -> target name"]
+        E6 --> E7["ctx.status(index, 'done', 100.0, msg)"]
+    end
+
+    subgraph CompletionPhase["6. Job Completion"]
+        E7 --> F1["ctx.finish(summary)\nClean %TEMP%/MKVBatch/{id}"]
+        F1 -->|Tauri emit 'done'| F2["UI Toast & Queue auto-clear"]
+    end

@@ -1,0 +1,64 @@
+sequenceDiagram
+    autonumber
+    actor User
+    participant UI as Frontend (UI / ToolPage)
+    participant IPC as Tauri IPC (commands.rs)
+    participant Reg as JobRegistry (jobs.rs)
+    participant Ctx as JobCtx & Worker Thread
+    participant Sub as Subprocess (mkvmerge/ffmpeg)
+    participant WinNT as Windows NT (ntdll.dll)
+    participant Disk as File System & TempFile
+
+    User->>UI: Selects Files & Clicks "Start Job"
+    UI->>IPC: invoke('start_job', { kind, files, options })
+    IPC->>Reg: create(&app, &kind)
+    Reg-->>IPC: Arc<JobCtx> (id: "remux-1-...")
+    IPC->>Ctx: Spawn std::thread worker
+    IPC-->>UI: Returns job ID
+    UI->>UI: Update Nav status (running spinner)
+
+    loop For each file (Rayon parallel batch)
+        Ctx->>Ctx: wait_if_paused()
+        Ctx->>Disk: TempFile::sibling(target_file)
+        Ctx->>Sub: process::run(cmd) with CREATE_NO_WINDOW
+        Ctx->>Reg: register_child(child_handle)
+
+        loop Streaming Output
+            Sub-->>Ctx: stdout/stderr line
+            Ctx->>Ctx: parse_progress(line)
+            opt Every >= 0.5% step change
+                Ctx->>UI: emit("job", { type: "file", status: "running", progress, message })
+                UI->>UI: Update queue progress bar
+            end
+        end
+
+        opt User Clicks Pause
+            User->>UI: Clicks "Pause"
+            UI->>IPC: invoke('pause_job', { id, paused: true })
+            IPC->>Ctx: set_paused(true)
+            Ctx->>WinNT: NtSuspendProcess(child_handle)
+            Note over Sub: Process frozen in memory
+            User->>UI: Clicks "Resume"
+            UI->>IPC: invoke('pause_job', { id, paused: false })
+            IPC->>Ctx: set_paused(false)
+            Ctx->>WinNT: NtResumeProcess(child_handle)
+        end
+
+        Sub-->>Ctx: Exit code 0 (Process ends)
+        Ctx->>Reg: unregister_child(key)
+
+        Ctx->>Disk: TempFile::finalize(policy, backup_dir)
+        alt OriginalPolicy == Backup / Folder
+            Disk->>Disk: Move original to backup directory
+            Disk->>Disk: Ensure desktop.ini icon
+        else OriginalPolicy == Recycle
+            Disk->>Disk: Move original to Windows Recycle Bin
+        end
+        Disk->>Disk: Rename temp file to target file
+        Ctx->>UI: emit("job", { type: "file", status: "done", progress: 100 })
+    end
+
+    Ctx->>Disk: Remove per-job %TEMP%/MKVBatch/{id}
+    Ctx->>UI: emit("job", { type: "done", ok, failed, skipped })
+    Ctx->>Reg: remove(&ctx.id)
+    UI->>UI: Show Toast Summary & optionally clear queue

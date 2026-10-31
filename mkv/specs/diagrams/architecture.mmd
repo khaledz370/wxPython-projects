@@ -1,0 +1,108 @@
+graph TB
+    subgraph Frontend["Frontend Layer (WebView2 / Vanilla Web)"]
+        UI_HTML["index.html\n(Application Shell & Layout)"]
+        UI_CSS["css/app.css\n(CSS Design System & Themes)"]
+        UI_APP["js/app.js\n(App Orchestrator, Router & Logger)"]
+        UI_API["js/api.js\n(Tauri IPC Bridge)"]
+        UI_PAGE["js/page.js\n(ToolPage View Component)"]
+        UI_QUEUE["js/queue.js\n(File Queue & Filtering)"]
+        UI_TOOLS["js/tools.js\n(Tool Configurations & Track Editor)"]
+        UI_SETTINGS["js/settings.js\n(Settings Page View)"]
+        UI_HELPERS["js/ui.js\n(DOM Helpers, Icons, Toasts, Modals)"]
+    end
+
+    subgraph TauriBridge["Tauri v2 IPC Core"]
+        MAIN["main.rs\n(Window Lifecycle, Single Instance & Events)"]
+        COMMANDS["commands.rs\n(24 Tauri IPC Commands)"]
+    end
+
+    subgraph BackendCore["Rust Engine Core (src-tauri/src)"]
+        CONFIG["config.rs\n(SettingsState, Path Discovery & Inno Integration)"]
+        FILES["files.rs\n(Atomic Temp Files, Backup Engine, Scanner)"]
+        JOBS["jobs.rs\n(JobRegistry, Rayon Pool, NT Process Suspend/Resume)"]
+        PROCESS["process.rs\n(Hidden Subprocess Pump & Line Parser)"]
+        LANGS["langs.rs\n(BCP 47 & ISO 639-1/2 Language Registry)"]
+    end
+
+    subgraph DomainModules["Domain Execution Handlers"]
+        MKV["mkv.rs\n(MKVToolNix: Remux, Props, Extract, Mux, Crop, Presets)"]
+        AUDIO["audio.rs\n(FFmpeg Transcoding & Lofty Cover Management)"]
+        IMAGES["images.rs\n(Image/WebP Crate Conversion & Thumbnails)"]
+        SUBS["subtitles.rs\n(SRT, WebVTT, ASS/SSA Parser & Charset Detection)"]
+        TRANSLATE["translate.rs\n(Google Free, Google Cloud v2, OpenAI LLM)"]
+    end
+
+    subgraph ExternalTools["External Binaries & OS Subsystems"]
+        MKVMERGE["mkvmerge.exe"]
+        MKVPROPEDIT["mkvpropedit.exe"]
+        MKVEXTRACT["mkvextract.exe"]
+        FFMPEG["ffmpeg.exe"]
+        WIN_NT["Windows NT Kernel\n(NtSuspendProcess / NtResumeProcess)"]
+        WIN_SHELL["Windows Shell / Recycle Bin\n(trash-rs / desktop.ini icon)"]
+    end
+
+    subgraph RemoteServices["Remote Translation Endpoints"]
+        API_GOOGLE_FREE["Google Translate Web Endpoint"]
+        API_GOOGLE_CLOUD["Google Cloud Translation API v2"]
+        API_OPENAI_COMPAT["OpenAI-Compatible Chat API\n(Ollama, LM Studio, vLLM, OpenAI)"]
+    end
+
+    subgraph LegacyPython["Legacy wxPython Architecture (v1.x)"]
+        LEGACY_PYW["mkv.pyw / mkv.py\n(wxPython Monolithic GUI & Runner)"]
+        LEGACY_CODES["mkvCodes.py\n(wxFormBuilder v3 Logic)"]
+        LEGACY_FBP["mkv.fbp\n(wxFormBuilder Project XML)"]
+    end
+
+    %% UI Connections
+    UI_HTML --> UI_APP
+    UI_APP --> UI_PAGE
+    UI_APP --> UI_SETTINGS
+    UI_APP --> UI_API
+    UI_PAGE --> UI_QUEUE
+    UI_PAGE --> UI_TOOLS
+    UI_PAGE --> UI_HELPERS
+    UI_API --> COMMANDS
+
+    %% Tauri IPC to Core
+    COMMANDS --> CONFIG
+    COMMANDS --> JOBS
+    COMMANDS --> FILES
+    COMMANDS --> MKV
+    COMMANDS --> AUDIO
+    COMMANDS --> IMAGES
+    COMMANDS --> TRANSLATE
+    COMMANDS --> LANGS
+    MAIN --> JOBS
+    MAIN --> CONFIG
+
+    %% Core to Domain
+    MKV --> PROCESS
+    MKV --> FILES
+    MKV --> JOBS
+    MKV --> LANGS
+    MKV --> SUBS
+    AUDIO --> PROCESS
+    AUDIO --> FILES
+    AUDIO --> JOBS
+    AUDIO --> IMAGES
+    IMAGES --> FILES
+    IMAGES --> JOBS
+    TRANSLATE --> SUBS
+    TRANSLATE --> FILES
+    TRANSLATE --> JOBS
+    TRANSLATE --> LANGS
+    SUBS --> FILES
+
+    %% Domain to External Binaries and APIs
+    PROCESS --> MKVMERGE
+    PROCESS --> MKVPROPEDIT
+    PROCESS --> MKVEXTRACT
+    PROCESS --> FFMPEG
+    JOBS --> WIN_NT
+    FILES --> WIN_SHELL
+    TRANSLATE --> API_GOOGLE_FREE
+    TRANSLATE --> API_GOOGLE_CLOUD
+    TRANSLATE --> API_OPENAI_COMPAT
+
+    %% Legacy references config
+    CONFIG -.->|reads legacy config| LEGACY_PYW

@@ -1,0 +1,93 @@
+[Module] mkv-batch/src-tauri/src/main.rs: Application initialization, single-instance plugin, window close protection, and IPC handler registration.
+[Module] mkv-batch/src-tauri/src/commands.rs: Tauri IPC command handlers bridging UI actions to background system operations.
+[Module] mkv-batch/src-tauri/src/config.rs: Configuration state persistence (%APPDATA%/MKVBatch/settings.json) and tool discovery.
+[Module] mkv-batch/src-tauri/src/jobs.rs: Job registry, execution context, Rayon thread pool manager, and NT process suspension/cancellation.
+[Module] mkv-batch/src-tauri/src/files.rs: Atomic file operations, temp-file sibling management, recursive folder scanner, and backup policy execution.
+[Module] mkv-batch/src-tauri/src/mkv.rs: MKVToolNix CLI integration: mkvmerge identification/remuxing, mkvpropedit in-place edits, mkvextract, and sidecar merging.
+[Module] mkv-batch/src-tauri/src/process.rs: Subprocess runner with CREATE_NO_WINDOW flag and piped stdout/stderr streaming pumps.
+[Module] mkv-batch/src-tauri/src/subtitles.rs: Subtitle document parser and serializer supporting SRT, WebVTT, and ASS/SSA with charset auto-detection.
+[Module] mkv-batch/src-tauri/src/translate.rs: Multi-engine subtitle translation provider integrating Google Free, Google Cloud v2, and OpenAI-compatible LLMs.
+[Module] mkv-batch/src-tauri/src/images.rs: Pure Rust image converter and thumbnail generator supporting WebP, PNG, JPEG, ICO, and EXIF orientation.
+[Module] mkv-batch/src-tauri/src/audio.rs: FFmpeg audio transcoder and Lofty-powered embedded cover art manager without re-encoding.
+[Module] mkv-batch/src-tauri/src/langs.rs: Standardized language table linking BCP 47 codes, ISO 639-1, ISO 639-2/B, ISO 639-2/T, and English names.
+[Module] mkv-batch/ui/js/app.js: Frontend master controller managing navigation, drag-and-drop, theme application, and global event routing.
+[Module] mkv-batch/ui/js/api.js: Frontend IPC bridge providing strongly typed Promise wrappers for Tauri invoke calls.
+[Module] mkv-batch/ui/js/page.js: Reusable ToolPage UI component combining options forms, action buttons, progress bars, and file queues.
+[Module] mkv-batch/ui/js/queue.js: Interactive file queue management component with extension filtering, multi-selection, and status tracking.
+[Module] mkv-batch/ui/js/settings.js: Global settings page renderer for paths, backup policies, parallelism, and translation engine defaults.
+[Module] mkv-batch/ui/js/tools.js: Tool catalog definitions, parameter descriptors, interactive track editor, and crop panel.
+[Module] mkv-batch/ui/js/ui.js: DOM hyperscript helper, SVG icon catalog, notification toasts, and modal confirmation dialogs.
+[Module] mkv.pyw: Legacy monolithic wxPython application implementation providing batch MKV remuxing, cropping, audio conversion, and translation.
+[Module] mkv.py: Legacy GUI layout definition generated from wxFormBuilder v4.1 for wxPython.
+[Module] mkvCodes.py: Legacy GUI event bindings and controller logic generated from wxFormBuilder v3.10.
+[Struct] Settings: Root application configuration structure holding paths, policies, UI themes, and translation credentials.
+[Struct] SettingsState: Thread-safe Mutex wrapper around Settings loaded into Tauri state management.
+[Struct] TranslateSettings: Configuration options for subtitle translation engines including API keys, endpoints, and batch sizes.
+[Enum] OriginalPolicy: Policy enumeration defining how source files are handled post-conversion: Backup, Folder, Recycle, or Keep.
+[Struct] JobRegistry: Thread-safe registry of active background jobs mapping unique job IDs to JobCtx instances.
+[Struct] JobCtx: Runtime execution context for a running job providing cancellation, pause/resume, and throttled event emissions.
+[Struct] Summary: Job completion summary counting successfully processed, failed, and skipped files.
+[Struct] TempFile: RAII temporary file handle ensuring atomic rename on completion or automatic cleanup on drop.
+[Struct] FileEntry: Metadata record for a discovered file containing absolute path, filename, parent directory, size, and extension.
+[Struct] Scanner: Stateful directory walker implementing recursive file discovery and exclusion of backup directories.
+[Struct] Tools: Resolved filesystem paths to mkvmerge, mkvpropedit, and mkvextract binaries.
+[Struct] MkvInfo: JSON-deserialized container metadata holding tracks, attachments, duration, and title from mkvmerge -J.
+[Struct] Track: Individual audio, video, or subtitle track descriptor with codec, language, dimensions, and flags.
+[Struct] Attachment: Embedded font or picture attachment metadata extracted from a Matroska container.
+[Struct] RemuxOpts: Job parameters for remuxing multimedia files into clean MKV containers.
+[Struct] PropsOpts: Job parameters for modifying Matroska headers, track properties, and title in-place via mkvpropedit.
+[Struct] ExtractOpts: Job parameters specifying tracks, chapters, or attachments to extract from an MKV.
+[Struct] MuxOpts: Job parameters for merging external subtitle and audio sidecars into an MKV.
+[Struct] CropOpts: Parameters for configuring pixel crop metadata or re-encoding crop boundaries.
+[Struct] PresetOpts: Options for executing arbitrary custom mkvmerge arguments or JSON option files across files.
+[Struct] SubDoc: In-memory subtitle document representation holding parsed cue blocks for SRT, WebVTT, or ASS/SSA.
+[Struct] Cue: Individual subtitle cue containing header timing, dialogue text, styling overrides, and formatting.
+[Enum] Format: Subtitle format enumeration supporting Srt, Vtt, and Ass.
+[Trait] Translator: Abstract trait defining limits() and translate() for multi-provider subtitle translation engines.
+[Struct] GoogleFree: Translator implementation querying Google Translate free public endpoint.
+[Struct] GoogleCloud: Translator implementation calling Google Cloud Translation API v2 via API key.
+[Struct] OpenAi: Translator implementation interfacing with OpenAI-compatible chat completion endpoints.
+[Struct] ImageOpts: Configuration options for image conversions, quality compression, resizing, and output formats.
+[Struct] AudioOpts: Configuration options for audio transcoding, bitrate, sample rate, and cover art actions.
+[Class] ToolPage: Frontend view component coordinating parameter inputs, queue display, and job execution for a specific tool.
+[Class] FileQueue: Frontend component managing the list of queued items, filtering by extension, and showing file statuses.
+[Class] MyFrame1: Legacy wxPython main application window class managing tabs, file list controls, and progress gauges.
+[Function] commands::get_settings: IPC command returning the currently persisted user settings.
+[Function] commands::save_settings: IPC command validating and saving modified settings to disk.
+[Function] commands::tool_status: IPC command returning installed status and version strings for MKVToolNix and FFmpeg.
+[Function] commands::languages: IPC command returning the complete list of supported languages and ISO codes.
+[Function] commands::pick_files: IPC command opening a native OS multi-file selection dialog via RFD.
+[Function] commands::pick_folder: IPC command opening a native OS folder selection dialog via RFD.
+[Function] commands::scan_paths: IPC command initiating recursive file discovery streaming batches back over a channel.
+[Function] commands::mkv_identify: IPC command running mkvmerge -J on a target file and returning structured track metadata.
+[Function] commands::mux_preview: IPC command scanning file directories to preview matching subtitle and audio sidecars.
+[Function] commands::preset_parse: IPC command validating and expanding mkvmerge preset flags and JSON option files.
+[Function] commands::start_job: IPC command creating a new JobCtx and spawning a dedicated Rayon worker thread for batch processing.
+[Function] commands::cancel_job: IPC command setting the cancellation flag on an active job and killing active child processes.
+[Function] commands::pause_job: IPC command pausing or resuming job execution and suspending/resuming external processes via NT APIs.
+[Function] commands::image_thumb: IPC command generating base64 image thumbnail preview for a requested file.
+[Function] commands::audio_cover: IPC command extracting embedded album cover artwork from an audio file as base64.
+[Function] commands::translate_models: IPC command querying an OpenAI-compatible server for available LLM models.
+[Function] commands::translate_test: IPC command performing a test translation against configured translation settings.
+[Function] commands::reveal_path: IPC command highlighting a target file or directory in Windows File Explorer.
+[Function] commands::force_quit: IPC command terminating all running jobs immediately and exiting the application process.
+[Function] config::mkvtoolnix_exe: Resolves paths to mkvmerge, mkvpropedit, or mkvextract considering custom paths, registry, and PATH.
+[Function] config::ffmpeg_exe: Resolves the ffmpeg executable path checking custom configuration, standard C:\ffmpeg, and PATH.
+[Function] files::scan: Scans supplied paths recursively, pruning backup directories, and emits discovered file entries.
+[Function] files::write_atomic: Writes data to a temporary file before atomically renaming to the destination path.
+[Function] files::apply_folder_icon: Configures a Windows directory desktop.ini file to display a custom folder icon (e.g. trash.ico).
+[Function] jobs::run_files: Rayon parallel runner processing a file list while reporting throttled status and progress updates.
+[Function] jobs::suspend: Invokes NtSuspendProcess or NtResumeProcess to freeze or resume external worker processes.
+[Function] mkv::remux: Executes batch remuxing of video containers into Matroska using mkvmerge.
+[Function] mkv::props: Applies in-place track property, flag, language, and title edits using mkvpropedit.
+[Function] mkv::extract: Extracts selected tracks, chapters, or attachments from MKV files via mkvextract.
+[Function] mkv::mux: Muxes external sidecar subtitle and audio tracks into MKV files with language tagging.
+[Function] mkv::crop: Sets video pixel cropping parameters in Matroska headers via mkvpropedit or transcodes.
+[Function] mkv::preset: Runs batch MKVToolNix executions using user-supplied custom command line options or JSON option files.
+[Function] subtitles::detect_charset: Detects text encoding using BOM inspection and chardetng heuristic analysis.
+[Function] subtitles::parse: Parses text subtitle streams into structured Cue objects preserving styling and tags.
+[Function] translate::job: Orchestrates batch subtitle translation across files using configured translation engines.
+[Function] images::convert: Batch converts images between formats with optional resizing and quality tuning.
+[Function] audio::job: Transcodes audio files using FFmpeg and updates embedded ID3/Vorbis/MP4 cover art via Lofty.
+[Function] ui::h: Hyperscript utility creating DOM elements with attributes, event listeners, and children.
+[Function] ui::toast: Displays toast notifications in the application UI with automatic dismiss timers.

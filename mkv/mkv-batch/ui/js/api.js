@@ -31,4 +31,9 @@ export const api = {
   testTranslate: (settings, target) => invoke('translate_test', { settings, target }),
   reveal: (path) => invoke('reveal_path', { path }),
   forceQuit: () => invoke('force_quit'),
+  minimizeToTray: () => invoke('minimize_to_tray'),
+  minimizeWindow: () => invoke('minimize_window'),
+  toggleMaximizeWindow: () => invoke('toggle_maximize_window'),
+  isWindowMaximized: () => invoke('is_window_maximized'),
+  closeWindow: () => invoke('close_window'),
 };

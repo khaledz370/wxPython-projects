@@ -12,16 +12,64 @@ mod process;
 mod subtitles;
 mod translate;
 
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 
 fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
+                let _ = w.show();
                 let _ = w.unminimize();
                 let _ = w.set_focus();
             }
         }))
+        .setup(|app| {
+            let show_i = MenuItem::with_id(app, "open", "Open MKV Batch", true, None::<&str>)?;
+            let sep_i = PredefinedMenuItem::separator(app)?;
+            let quit_i = MenuItem::with_id(app, "quit", "Exit", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show_i, &sep_i, &quit_i])?;
+
+            let icon = app.default_window_icon().cloned().unwrap();
+            let _tray = TrayIconBuilder::with_id("tray")
+                .icon(icon)
+                .tooltip("MKV Batch")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "open" => {
+                        if let Some(w) = app.get_webview_window("main") {
+                            let _ = w.show();
+                            let _ = w.unminimize();
+                            let _ = w.set_focus();
+                        }
+                    }
+                    "quit" => {
+                        app.state::<jobs::JobRegistry>().cancel_all();
+                        app.exit(0);
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        let app = tray.app_handle();
+                        if let Some(w) = app.get_webview_window("main") {
+                            let _ = w.show();
+                            let _ = w.unminimize();
+                            let _ = w.set_focus();
+                        }
+                    }
+                })
+                .build(app)?;
+
+            Ok(())
+        })
         .manage(config::SettingsState::load())
         .manage(jobs::JobRegistry::default())
         .invoke_handler(tauri::generate_handler![
@@ -44,6 +92,11 @@ fn main() {
             commands::translate_test,
             commands::reveal_path,
             commands::force_quit,
+            commands::minimize_to_tray,
+            commands::minimize_window,
+            commands::toggle_maximize_window,
+            commands::is_window_maximized,
+            commands::close_window,
         ])
         .on_window_event(|window, event| {
             // Never close silently while mkvmerge/ffmpeg are writing files: ask the UI first.
@@ -63,3 +116,4 @@ fn main() {
         }
     });
 }
+

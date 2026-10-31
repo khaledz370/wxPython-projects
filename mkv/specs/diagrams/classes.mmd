@@ -1,0 +1,179 @@
+classDiagram
+    class Settings {
+        +String mkvtoolnix_dir
+        +String ffmpeg_path
+        +OriginalPolicy original_policy
+        +String backup_dir
+        +bool backup_same_dir
+        +String backup_folder
+        +usize parallel_files
+        +String backup_icon
+        +bool clear_after_finish
+        +String theme
+        +TranslateSettings translate
+    }
+
+    class OriginalPolicy {
+        <<enumeration>>
+        Backup
+        Folder
+        Recycle
+        Keep
+        +moves_to_backup() bool
+    }
+
+    class TranslateSettings {
+        +String provider
+        +String google_api_key
+        +String openai_base_url
+        +String openai_api_key
+        +String openai_model
+        +f32 temperature
+        +usize batch_size
+        +usize parallel_requests
+        +String context_hint
+        +u64 timeout_secs
+    }
+
+    class JobRegistry {
+        -Mutex~HashMap~String, Arc~JobCtx~~~ jobs
+        -AtomicU64 counter
+        +create(app, kind) Arc~JobCtx~
+        +get(id) Option~Arc~JobCtx~~
+        +remove(id)
+        +any_running() bool
+        +cancel_all()
+    }
+
+    class JobCtx {
+        +String id
+        -AppHandle app
+        -AtomicBool cancelled
+        -Mutex~bool~ paused
+        -Condvar resumed
+        -Mutex~HashMap~u64, Arc~Mutex~Child~~~~ children
+        +is_cancelled() bool
+        +cancel()
+        +set_paused(on)
+        +wait_if_paused()
+        +register_child(child) u64
+        +unregister_child(key)
+        +status(index, status, progress, message)
+        +progress(index, pct)
+        +log(level, text)
+        +temp_dir() Result~PathBuf, String~
+        +finish(summary)
+    }
+
+    class TempFile {
+        -PathBuf temp_path
+        -PathBuf target_path
+        -bool armed
+        +sibling(target) TempFile
+        +in_dir(dir, name) TempFile
+        +path() &Path
+        +target() &Path
+        +finalize(policy, backup_dir) Result~Finalized, String~
+    }
+
+    class MkvInfo {
+        +String container
+        +String title
+        +u64 duration_ms
+        +Vec~Track~ tracks
+        +Vec~Attachment~ attachments
+        +usize chapters
+        +of_kind(kind) Vec~&Track~
+    }
+
+    class Track {
+        +i64 id
+        +String kind
+        +usize index
+        +String selector
+        +String codec
+        +String codec_id
+        +String language
+        +String name
+        +bool default
+        +bool forced
+        +bool enabled
+        +String dims
+        +i64 channels
+        +i64 sample_rate
+    }
+
+    class SubDoc {
+        +Format format
+        +Vec~Block~ blocks
+        +cues() Vec~&Cue~
+        +to_bytes() Vec~u8~
+    }
+
+    class Format {
+        <<enumeration>>
+        Srt
+        Vtt
+        Ass
+        +from_ext(ext) Option~Format~
+        +from_codec(codec_id) Option~Format~
+        +ext() &str
+    }
+
+    class Translator {
+        <<interface>>
+        +limits() (usize, usize, usize)
+        +translate(texts, src, tgt) Result~Vec~String~, TrError~
+    }
+
+    class GoogleFree {
+        -Client http
+    }
+    class GoogleCloud {
+        -Client http
+        -String key
+    }
+    class OpenAi {
+        -Client http
+        -String base
+        -String key
+        -String model
+        -f32 temperature
+        -usize batch
+        -usize parallel
+        -String hint
+    }
+
+    class ToolPage {
+        +Object ctx
+        +Object def
+        +HTMLElement el
+        +FileQueue queue
+        +Object values
+        +start()
+        +cancel()
+        +pause()
+        +onJobEvent(ev)
+    }
+
+    class FileQueue {
+        +ToolPage page
+        +Array items
+        +HTMLElement el
+        +setItems(list)
+        +addItems(list)
+        +updateStatus(index, status, progress, message)
+        +selected() Array
+        +clear()
+    }
+
+    Settings *-- OriginalPolicy
+    Settings *-- TranslateSettings
+    JobRegistry o-- JobCtx
+    MkvInfo *-- Track
+    SubDoc *-- Format
+    Translator <|.. GoogleFree
+    Translator <|.. GoogleCloud
+    Translator <|.. OpenAi
+    ToolPage *-- FileQueue
+    JobCtx ..> TempFile : creates

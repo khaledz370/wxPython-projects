@@ -47,6 +47,10 @@ const PATHS = {
   chevron: '<path d="M6 9l6 6 6-6"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
   filter: '<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>',
+  tray: '<path d="M6 10l6 6 6-6"/>',
+  minimize: '<path d="M5 12h14"/>',
+  maximize: '<rect x="4" y="4" width="16" height="16" rx="2"/>',
+  restore: '<rect x="8" y="4" width="12" height="12" rx="1.5"/><path d="M4 8v12h12"/>',
 };
 
 export function icon(name, cls = 'ico') {
@@ -54,6 +58,13 @@ export function icon(name, cls = 'ico') {
   span.className = 'ico-wrap';
   span.innerHTML = `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${PATHS[name] || ''}</svg>`;
   return span;
+}
+
+export function setIcon(el, name) {
+  const target = el.matches?.('svg') ? el : el.querySelector('svg');
+  if (target) {
+    target.innerHTML = PATHS[name] || '';
+  }
 }
 
 /** Replaces <span data-icon="name"> placeholders in static HTML. */

@@ -1,0 +1,180 @@
+# DATA MODELS SPECIFICATION
+
+## 1. Application Configuration & Settings (config.rs)
+
+### Settings (Struct)
+Root configuration entity persisted as JSON at %APPDATA%/MKVBatch/settings.json.
+- mkvtoolnix_dir (String): Custom directory containing MKVToolNix binaries (mkvmerge, mkvpropedit, mkvextract). Default: empty string.
+- ffmpeg_path (String): Custom path or directory for ffmpeg.exe. Default: empty string.
+- original_policy (OriginalPolicy): Action to take with original files after successful replacement.
+- backup_dir (String): Relative subfolder name or root directory name for backups. Default: 'mkv_old'.
+- backup_same_dir (bool): Ephemeral flag indicating whether backup folder should be created next to source file. Always persisted as false.
+- backup_folder (String): Parent path when original_policy is set to 'folder'. Default: empty string.
+- parallel_files (usize): Maximum number of parallel file worker threads (clamped 1-16). Default: 2.
+- backup_icon (String): Windows shell icon style applied to the backup directory: 'none' or 'trash'. Default: 'trash'.
+- clear_after_finish (bool): Whether successfully processed files are automatically purged from the UI queue upon completion. Default: true.
+- theme (String): UI color scheme: 'dark' or 'light'. Default: 'dark'.
+- translate (TranslateSettings): Nested configuration for subtitle translation engines.
+
+### OriginalPolicy (Enum)
+- Backup: Move original into a dedicated backup directory (either on drive root or sibling).
+- Folder: Move original into a single centralized backup folder selected by user.
+- Recycle: Move original directly into the Windows OS Recycle Bin using shell API (trash-rs).
+- Keep: Leave the original file intact; new file must have distinct suffix or destination.
+
+### TranslateSettings (Struct)
+- provider (String): Translation backend: 'google' (Free Web endpoint), 'google_cloud' (Cloud Translation API v2), or 'openai' (OpenAI-compatible Chat API). Default: 'google'.
+- google_api_key (String): Google Cloud Translation API v2 key.
+- openai_base_url (String): Endpoint URL for OpenAI-compatible chat API (e.g. http://localhost:11434/v1). Default: 'http://localhost:11434/v1'.
+- openai_api_key (String): Bearer token / API key for OpenAI service.
+- openai_model (String): Target LLM model name (e.g. 'qwen2.5:7b', 'gpt-4o-mini').
+- temperature (f32): Generation randomness. Negative values omit temperature field. Default: 0.2.
+- batch_size (usize): Number of subtitle dialogue cues translated in a single API prompt (1-200). Default: 25.
+- parallel_requests (usize): Concurrently dispatched HTTP translation requests (1-8). Default: 1.
+- context_hint (String): System prompt domain hint (e.g., 'anime dialogue', 'medical lecture').
+- timeout_secs (u64): HTTP request timeout in seconds. Default: 180.
+
+---
+
+## 2. File & Directory Types (files.rs)
+
+### FileEntry (Struct)
+Metadata entity representing a scanned or queued file in the frontend queue.
+- path (String): Full absolute filesystem path.
+- name (String): File name with extension.
+- dir (String): Absolute parent directory path.
+- size (u64): File size in bytes.
+- ext (String): Lowercase file extension without leading dot.
+
+### TempFile (Struct)
+RAII temporary file manager ensuring atomic creation and atomic swap.
+- temp_path (PathBuf): Path to temporary write target (uses marker '.mkvbatch-tmp.').
+- target_path (PathBuf): Intended final destination path.
+- armed (bool): Flag indicating temporary file has not yet been committed.
+- Drop: Automatically attempts unlinking temp_path if dropped while still armed.
+
+### Finalized (Struct)
+Final state report of a committed TempFile.
+- target (PathBuf): Resulting file path.
+- backup (Option<PathBuf>): Path to archived original if backup policy was executed.
+- recycled (bool): True if original was dispatched to the Windows Recycle Bin.
+
+---
+
+## 3. Matroska Container & Stream Types (mkv.rs)
+
+### MkvInfo (Struct)
+Container metadata generated from mkvmerge -J identification.
+- container (String): Container type descriptor (e.g. 'Matroska').
+- title (String): Segment title header string.
+- duration_ms (u64): Total media duration in milliseconds.
+- tracks (Vec<Track>): List of audio, video, and subtitle tracks.
+- attachments (Vec<Attachment>): Embedded fonts, covers, or ancillary data.
+- chapters (usize): Total count of embedded chapter markers.
+
+### Track (Struct)
+Track properties within a Matroska container.
+- id (i64): Track numerical identifier (0-based).
+- kind (String): Track media category: 'video', 'audio', or 'subtitles'.
+- index (usize): 1-based index within tracks of the same kind.
+- selector (String): mkvpropedit track selector (e.g. 'v1', 'a1', 's2').
+- codec (String): Human-readable codec name (e.g. 'HEVC / H.265', 'E-AC-3').
+- codec_id (String): Matroska internal codec identifier (e.g. 'V_MPEGH/ISO/HEVC').
+- language (String): Track language code (ISO 639-2 or BCP 47).
+- name (String): Track label or description.
+- default (bool): Flag: 'default-track-flag'.
+- forced (bool): Flag: 'forced-display-flag'.
+- enabled (bool): Flag: 'enabled-track-flag'.
+- dims (String): Video dimensions formatted as 'WIDTHxHEIGHT'.
+- channels (i64): Audio channel count (e.g. 2, 6, 8).
+- sample_rate (i64): Audio sampling frequency in Hz (e.g. 48000).
+
+### Attachment (Struct)
+- id (i64): Attachment ID within container.
+- uid (String): Unique identifier.
+- name (String): Attachment file name (e.g. 'font.ttf', 'cover.jpg').
+- mime (String): MIME content type.
+- size (u64): Size in bytes.
+
+### Sidecar (Struct)
+Auxiliary file matched by stem next to a video file.
+- path (String): Absolute path to sidecar.
+- name (String): File name.
+- ext (String): Lowercase extension.
+- lang (String): Detected language code (from filename token or default).
+- kind (String): 'subtitles' or 'audio'.
+
+---
+
+## 4. Subtitle Data Models (subtitles.rs)
+
+### Format (Enum)
+- Srt: SubRip subtitle format (.srt).
+- Vtt: WebVTT format (.vtt).
+- Ass: Advanced SubStation Alpha format (.ass, .ssa).
+
+### Cue (Struct)
+Individual subtitle timestamp and dialogue entity.
+- head (String): Timestamp and identifier lines (unmodified).
+- text (String): Raw dialogue text extracted for translation.
+- lead (String): Override tag prefix (e.g. {\an8}, {\pos(x,y)}) in ASS.
+- italic (bool): True if dialogue is wrapped in <i>...</i> tags.
+
+### Block (Enum)
+- Raw (String): Non-cue structural text (ASS script info, styles header, VTT header).
+- Cue (Cue): Parseable dialogue event.
+
+### SubDoc (Struct)
+- format (Format): Subtitle syntax specification.
+- blocks (Vec<Block>): Ordered sequence of document blocks.
+
+---
+
+## 5. Job & Runtime Events (jobs.rs)
+
+### JobCtx (Struct)
+Execution manager for an ongoing batch job.
+- id (String): Unique identifier string formatted '{kind}-{counter}-{pid}'.
+- app (AppHandle): Tauri application handle for emitting IPC events.
+- cancelled (AtomicBool): Atomic flag indicating user termination request.
+- paused (Mutex<bool>): Mutex flag indicating process freeze request.
+- resumed (Condvar): Condition variable unblocking threads when resumed.
+- children (Mutex<HashMap<u64, Arc<Mutex<Child>>>>): Tracked OS child processes.
+
+### JobEvent (Tagged Enum / IPC JSON Payload)
+Tagged by 'type' property:
+1. File Event:
+   - type: 'file'
+   - job (String): Unique job ID.
+   - index (usize): 0-based file index in queue.
+   - status (String): 'running', 'done', 'warn', 'error', 'skipped', or 'cancelled'.
+   - progress (f32): Float 0.0 to 100.0 (throttled to 0.5% steps).
+   - message (String): Error detail, warning, or completion output.
+2. Log Event:
+   - type: 'log'
+   - job (String): Unique job ID.
+   - level (String): 'info', 'warn', 'error', or 'cmd'.
+   - text (String): Message body or executed command line.
+3. Done Event:
+   - type: 'done'
+   - job (String): Unique job ID.
+   - ok (usize): Number of successful files.
+   - failed (usize): Number of failed files.
+   - skipped (usize): Number of skipped files.
+   - cancelled (bool): True if job was aborted by user.
+
+---
+
+## 6. Image & Audio Models (images.rs, audio.rs)
+
+### Thumb (Struct)
+- data_url (String): Base64 data URL string (data:image/jpeg;base64,...).
+- width (u32): Thumbnail width in pixels.
+- height (u32): Thumbnail height in pixels.
+
+### CoverAction (Enum)
+- Keep: Retain existing embedded audio artwork.
+- Set: Apply specific user image as cover art.
+- Auto: Automatically locate folder cover image (cover.jpg, folder.jpg).
+- Remove: Strip all embedded picture tags from audio container.
+- Extract: Export embedded cover art to external image file.

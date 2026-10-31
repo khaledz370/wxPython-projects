@@ -1,6 +1,6 @@
 // App bootstrap: navigation, job event routing, drag & drop, activity log, theme.
 import { api, listen, appWindow } from './api.js';
-import { h, icon, toast, confirmDialog, hydrateIcons } from './ui.js';
+import { h, icon, setIcon, toast, confirmDialog, hydrateIcons } from './ui.js';
 import { TOOLS } from './tools.js';
 import { ToolPage } from './page.js';
 import { SettingsPage } from './settings.js';
@@ -187,8 +187,63 @@ function setupKeys() {
   });
 }
 
+function setupTitlebar() {
+  const btnTray = document.getElementById('titlebarTray');
+  const btnMinimize = document.getElementById('titlebarMinimize');
+  const btnMaximize = document.getElementById('titlebarMaximize');
+  const btnClose = document.getElementById('titlebarClose');
+
+  const updateMaxIcon = async () => {
+    try {
+      const isMax = await api.isWindowMaximized();
+      if (btnMaximize) {
+        setIcon(btnMaximize, isMax ? 'restore' : 'maximize');
+        btnMaximize.title = isMax ? 'Restore' : 'Maximize';
+        btnMaximize.setAttribute('aria-label', isMax ? 'Restore' : 'Maximize');
+      }
+    } catch {}
+  };
+
+  btnTray?.addEventListener('click', async () => {
+    try {
+      await api.minimizeToTray();
+    } catch (e) {
+      console.error('Failed to minimize to tray:', e);
+    }
+  });
+
+  btnMinimize?.addEventListener('click', async () => {
+    try {
+      await api.minimizeWindow();
+    } catch (e) {
+      console.error('Failed to minimize window:', e);
+    }
+  });
+
+  btnMaximize?.addEventListener('click', async () => {
+    try {
+      await api.toggleMaximizeWindow();
+      await updateMaxIcon();
+    } catch (e) {
+      console.error('Failed to toggle maximize:', e);
+    }
+  });
+
+  btnClose?.addEventListener('click', async () => {
+    try {
+      await api.closeWindow();
+    } catch (e) {
+      console.error('Failed to close window:', e);
+    }
+  });
+
+  window.addEventListener('resize', updateMaxIcon);
+  updateMaxIcon();
+}
+
 async function init() {
   hydrateIcons();
+  setupTitlebar();
   [ctx.settings, ctx.langs] = await Promise.all([api.settings(), api.languages()]);
   ctx.applyTheme(ctx.settings.theme);
   buildNav();

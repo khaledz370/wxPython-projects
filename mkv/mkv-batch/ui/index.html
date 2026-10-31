@@ -7,6 +7,28 @@
   <link rel="stylesheet" href="css/app.css" />
 </head>
 <body>
+  <header class="titlebar" data-tauri-drag-region>
+    <div class="titlebar-drag" data-tauri-drag-region>
+      <div class="titlebar-brand" data-tauri-drag-region>
+        <div class="titlebar-mark" aria-hidden="true"></div>
+        <span class="titlebar-title">MKV Batch</span>
+      </div>
+    </div>
+    <nav class="titlebar-controls" aria-label="Window controls">
+      <button id="titlebarTray" class="titlebar-btn" type="button" title="Minimize to Tray" aria-label="Minimize to tray">
+        <span data-icon="tray"></span>
+      </button>
+      <button id="titlebarMinimize" class="titlebar-btn" type="button" title="Minimize" aria-label="Minimize">
+        <span data-icon="minimize"></span>
+      </button>
+      <button id="titlebarMaximize" class="titlebar-btn" type="button" title="Maximize" aria-label="Maximize">
+        <span data-icon="maximize"></span>
+      </button>
+      <button id="titlebarClose" class="titlebar-btn titlebar-close" type="button" title="Close" aria-label="Close">
+        <span data-icon="x"></span>
+      </button>
+    </nav>
+  </header>
   <div class="shell">
     <aside class="sidebar">
       <div class="brand">
