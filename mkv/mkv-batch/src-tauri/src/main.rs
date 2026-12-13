@@ -88,6 +88,7 @@ fn main() {
             commands::pause_job,
             commands::image_thumb,
             commands::audio_cover,
+            commands::crop_preview,
             commands::translate_models,
             commands::translate_test,
             commands::reveal_path,

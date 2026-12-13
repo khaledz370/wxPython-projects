@@ -467,8 +467,13 @@ input[type="checkbox"].toggle:checked::after { transform: translateX(13px); back
 .test-row { display: flex; gap: 8px; }
 .test-result { font-size: 12px; word-break: break-word; }
 .crop-info { display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; }
-.crop-frame { position: relative; aspect-ratio: 16 / 9; border-radius: 6px; background: repeating-linear-gradient(135deg, var(--raised) 0 6px, var(--panel-2) 6px 12px); border: 1px solid var(--line); }
-.crop-inner { position: absolute; background: var(--accent-soft); border: 1.5px solid var(--accent); border-radius: 2px; transition: all .15s; }
+.crop-frame { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 6px; background: var(--field); border: 1px solid var(--line); }
+.crop-video-frame { width: 100%; height: 100%; object-fit: contain; display: block; }
+.crop-video-frame[hidden] { display: none; }
+.crop-preview-status { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; color: var(--muted); text-align: center; font-size: 12px; }
+.crop-preview-status[hidden] { display: none; }
+.crop-seek-row { display: flex; align-items: center; gap: 10px; }
+.crop-seek { flex: 1; min-width: 0; accent-color: var(--accent); }
 
 .sel {
   display: inline-block; font: 600 11px "Cascadia Mono", Consolas, monospace; padding: 1px 6px;

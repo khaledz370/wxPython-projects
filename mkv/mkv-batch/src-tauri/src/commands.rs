@@ -2,7 +2,8 @@
 
 use crate::config::{self, Settings, SettingsState, TranslateSettings};
 use crate::jobs::{JobCtx, JobRegistry, Summary};
-use crate::{audio, files, images, langs, mkv, translate};
+use crate::{audio, files, images, langs, mkv, process, translate};
+use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -223,6 +224,73 @@ pub async fn image_thumb(path: String, size: u32) -> Result<images::Thumb, Strin
 #[tauri::command]
 pub async fn audio_cover(path: String) -> Result<Option<String>, String> {
     blocking(move || Ok(audio::cover_preview(Path::new(&path)))).await
+}
+
+#[tauri::command]
+pub async fn crop_preview(
+    state: State<'_, SettingsState>,
+    path: String,
+    time_ms: u64,
+    width: u32,
+    height: u32,
+    top: u32,
+    right: u32,
+    bottom: u32,
+    left: u32,
+) -> Result<String, String> {
+    let settings = state.get();
+    blocking(move || {
+        let ffmpeg = config::ffmpeg_exe(&settings)
+            .ok_or("ffmpeg not found. Set its path in Settings to preview video.")?;
+        let cropped_width = width
+            .checked_sub(left.checked_add(right).ok_or("Crop values are too large.")?)
+            .filter(|&value| value > 0)
+            .ok_or("Horizontal crop values exceed the video width.")?;
+        let cropped_height = height
+            .checked_sub(top.checked_add(bottom).ok_or("Crop values are too large.")?)
+            .filter(|&value| value > 0)
+            .ok_or("Vertical crop values exceed the video height.")?;
+        let filter = format!(
+            "crop={cropped_width}:{cropped_height}:{left}:{top}:exact=1,scale=w='min(960,iw)':h='min(540,ih)':force_original_aspect_ratio=decrease"
+        );
+        let seek = format!("{:.3}", time_ms as f64 / 1000.0);
+        let output = process::command(&ffmpeg)
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-nostdin",
+                "-ss",
+                &seek,
+                "-i",
+                &path,
+                "-map",
+                "0:v:0",
+                "-frames:v",
+                "1",
+                "-vf",
+                &filter,
+                "-f",
+                "image2pipe",
+                "-vcodec",
+                "mjpeg",
+                "pipe:1",
+            ])
+            .output()
+            .map_err(|e| format!("Could not create video preview: {e}"))?;
+        if !output.status.success() {
+            let detail = String::from_utf8_lossy(&output.stderr);
+            return Err(format!("Could not create video preview: {}", detail.trim()));
+        }
+        if output.stdout.is_empty() {
+            return Err("No video frame was available at this position.".into());
+        }
+        Ok(format!(
+            "data:image/jpeg;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(output.stdout)
+        ))
+    })
+    .await
 }
 
 #[tauri::command]

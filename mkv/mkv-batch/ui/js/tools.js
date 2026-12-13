@@ -1,7 +1,7 @@
 // Tool definitions. Each tool = a page. To add an option: add a field here and the
 // matching field in the Rust options struct (same name, camelCase ↔ snake_case).
 import { api } from './api.js';
-import { h, icon, toast, debounce, fmtSize, renderFields } from './ui.js';
+import { h, icon, toast, debounce, fmtSize, fmtTime, renderFields } from './ui.js';
 
 export const EXT = {
   video: ['mkv', 'mp4', 'm4v', 'mov', 'avi', 'ts', 'm2ts', 'mts', 'webm', 'flv', 'ogm', 'ogv', 'mpg', 'mpeg', 'vob', '3gp', 'divx', 'mk3d'],
@@ -152,32 +152,123 @@ function sidecarPanel(page) {
 }
 
 function cropPanel(page) {
-  const box = h('div', { class: 'crop-info muted' }, 'Select a file to see its resolution.');
+  const image = h('img', { class: 'crop-video-frame', alt: 'Cropped video preview', hidden: true });
+  const status = h('div', { class: 'crop-preview-status', role: 'status', 'aria-live': 'polite' }, 'Select a file to preview its crop.');
+  const range = h('input', {
+    class: 'crop-seek',
+    type: 'range',
+    min: 0,
+    max: 0,
+    step: 250,
+    value: 0,
+    disabled: true,
+    'aria-label': 'Seek video preview',
+  });
+  const time = h('span', { class: 'muted' }, '0:00 / 0:00');
+  const meta = h('div', { class: 'preview-meta' });
+  const box = h('div', { class: 'crop-info' },
+    h('div', { class: 'crop-frame' }, image, status),
+    h('div', { class: 'crop-seek-row' }, range, time),
+    meta);
   let dims = null;
+  let durationMs = 0;
+  let path = null;
+  let selection = 0;
+  let frameRequest = 0;
+  const seek = debounce(() => showFrame(), 180);
+
+  const cropValues = () => {
+    if (page.values.mode === 'clear') return { top: 0, right: 0, bottom: 0, left: 0 };
+    return Object.fromEntries(['top', 'right', 'bottom', 'left'].map((side) => [
+      side,
+      Math.max(0, Math.trunc(Number(page.values[side]) || 0)),
+    ]));
+  };
+
+  const showFrame = async () => {
+    if (!path || !dims) return;
+    const request = ++frameRequest;
+    const [width, height] = dims;
+    const crop = cropValues();
+    const croppedWidth = width - crop.left - crop.right;
+    const croppedHeight = height - crop.top - crop.bottom;
+    if (croppedWidth <= 0 || croppedHeight <= 0) {
+      image.hidden = true;
+      status.hidden = false;
+      status.textContent = 'Crop values exceed the source dimensions.';
+      return;
+    }
+    status.hidden = false;
+    status.textContent = 'Loading preview…';
+    try {
+      const dataUrl = await api.cropPreview(path, Number(range.value), width, height, crop);
+      if (request !== frameRequest) return;
+      image.src = dataUrl;
+      image.hidden = false;
+      status.hidden = true;
+    } catch (e) {
+      if (request !== frameRequest) return;
+      image.hidden = true;
+      status.hidden = false;
+      status.textContent = String(e);
+    }
+  };
+
+  const updateTime = () => {
+    time.textContent = `${fmtTime(Number(range.value))} / ${fmtTime(durationMs)}`;
+  };
+
+  range.addEventListener('input', () => {
+    frameRequest++;
+    updateTime();
+    seek();
+  });
+
   const paint = () => {
     if (!dims) return;
-    const v = page.values;
-    const [w, hgt] = dims;
-    if (v.mode === 'clear') { box.replaceChildren(h('div', {}, `Source ${w}×${hgt}`), h('div', { class: 'muted' }, 'Crop values will be removed.')); return; }
-    const nw = w - v.left - v.right;
-    const nh = hgt - v.top - v.bottom;
-    const bad = nw <= 0 || nh <= 0;
-    box.replaceChildren(
-      h('div', { class: 'crop-frame' }, h('div', { class: 'crop-inner', style: {
-        top: `${(v.top / hgt) * 100}%`, bottom: `${(v.bottom / hgt) * 100}%`, left: `${(v.left / w) * 100}%`, right: `${(v.right / w) * 100}%` } })),
-      h('div', {}, `Source ${w}×${hgt}  →  `, h('strong', { class: bad ? 'err-text' : '' }, bad ? 'invalid' : `${nw}×${nh}`)));
+    const [width, height] = dims;
+    const crop = cropValues();
+    const croppedWidth = width - crop.left - crop.right;
+    const croppedHeight = height - crop.top - crop.bottom;
+    const target = page.values.mode === 'clear' ? `${width}×${height}` : `${croppedWidth}×${croppedHeight}`;
+    meta.replaceChildren(
+      h('span', {}, `Source ${width}×${height} → `),
+      h('strong', { class: croppedWidth <= 0 || croppedHeight <= 0 ? 'err-text' : '' }, target));
+    frameRequest++;
+    seek();
   };
   page.crop = {
     async load(item) {
+      const currentSelection = ++selection;
+      frameRequest++;
+      path = item?.path || null;
       dims = null;
-      if (!item) { box.textContent = 'Select a file to see its resolution.'; return; }
-      box.textContent = 'Reading…';
+      durationMs = 0;
+      image.hidden = true;
+      range.disabled = true;
+      range.value = 0;
+      range.max = 0;
+      meta.textContent = '';
+      time.textContent = '0:00 / 0:00';
+      if (!item) { status.textContent = 'Select a file to preview its crop.'; return; }
+      status.hidden = false;
+      status.textContent = 'Reading video…';
       try {
         const info = await api.identify(item.path);
+        if (currentSelection !== selection) return;
         const v = info.tracks.find((t) => t.kind === 'video');
         const m = v?.dims?.match(/(\d+)x(\d+)/);
-        if (m) { dims = [Number(m[1]), Number(m[2])]; paint(); } else box.textContent = 'No video track found.';
-      } catch (e) { box.textContent = String(e); }
+        if (m) {
+          dims = [Number(m[1]), Number(m[2])];
+          durationMs = info.durationMs || 0;
+          range.max = String(Math.max(0, durationMs - 100));
+          range.disabled = durationMs <= 0;
+          updateTime();
+          paint();
+        } else status.textContent = 'No video track found.';
+      } catch (e) {
+        if (currentSelection === selection) status.textContent = String(e);
+      }
     },
     paint,
   };
