@@ -216,7 +216,7 @@ function cropPanel(page) {
     status.hidden = false;
     status.textContent = 'Loading preview…';
     try {
-      const dataUrl = await api.cropPreview(path, Number(range.value), { top: 0, right: 0, bottom: 0, left: 0 });
+      const dataUrl = await api.cropPreview(path, Number(range.value), width, height);
       if (request !== frameRequest) return;
       image.src = dataUrl;
       image.hidden = false;
@@ -323,6 +323,16 @@ function cropPanel(page) {
         const m = v?.dims?.match(/(\d+)x(\d+)/);
         if (m) {
           dims = [Number(m[1]), Number(m[2])];
+          page.crop.lastEdited = { leftRight: null, topBottom: null };
+          const crop = v.cropping || {};
+          Object.assign(page.values, {
+            top: Number(crop.top) || 0,
+            right: Number(crop.right) || 0,
+            bottom: Number(crop.bottom) || 0,
+            left: Number(crop.left) || 0,
+          });
+          page.renderForm();
+          page.updateRunbar();
           durationMs = info.durationMs || 0;
           range.max = String(Math.max(0, durationMs - 100));
           range.disabled = durationMs <= 0;

@@ -231,19 +231,18 @@ pub async fn crop_preview(
     state: State<'_, SettingsState>,
     path: String,
     time_ms: u64,
-    top: u32,
-    right: u32,
-    bottom: u32,
-    left: u32,
+    width: u32,
+    height: u32,
 ) -> Result<String, String> {
     let settings = state.get();
     blocking(move || {
         let ffmpeg = config::ffmpeg_exe(&settings)
             .ok_or("ffmpeg not found. Set its path in Settings to preview video.")?;
-        let horizontal_crop = left.checked_add(right).ok_or("Crop values are too large.")?;
-        let vertical_crop = top.checked_add(bottom).ok_or("Crop values are too large.")?;
+        if width == 0 || height == 0 {
+            return Err("Video dimensions are unavailable for preview.".into());
+        }
         let filter = format!(
-            "crop=iw-{horizontal_crop}:ih-{vertical_crop}:{left}:{top}:exact=1,scale=w='min(960,iw)':h='min(540,ih)':force_original_aspect_ratio=decrease"
+            "crop={width}:{height}:0:0:exact=1,scale=w='min(960,iw)':h='min(540,ih)':force_original_aspect_ratio=decrease"
         );
         let seek = format!("{:.3}", time_ms as f64 / 1000.0);
         let output = process::command(&ffmpeg)
@@ -252,6 +251,8 @@ pub async fn crop_preview(
                 "-loglevel",
                 "error",
                 "-nostdin",
+                "-apply_cropping",
+                "0",
                 "-ss",
                 &seek,
                 "-i",

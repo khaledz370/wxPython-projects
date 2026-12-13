@@ -27,8 +27,8 @@ export const api = {
   pauseJob: (id, paused) => invoke('pause_job', { id, paused }),
   imageThumb: (path, size = 360) => invoke('image_thumb', { path, size }),
   audioCover: (path) => invoke('audio_cover', { path }),
-  cropPreview: (path, timeMs, crop) =>
-    invoke('crop_preview', { path, timeMs, ...crop }),
+  cropPreview: (path, timeMs, width, height) =>
+    invoke('crop_preview', { path, timeMs, width, height }),
   models: (settings) => invoke('translate_models', { settings }),
   testTranslate: (settings, target) => invoke('translate_test', { settings, target }),
   reveal: (path) => invoke('reveal_path', { path }),

@@ -66,8 +66,18 @@ pub struct Track {
     pub forced: bool,
     pub enabled: bool,
     pub dims: String,
+    pub cropping: CropMargins,
     pub channels: i64,
     pub sample_rate: i64,
+}
+
+#[derive(Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CropMargins {
+    pub top: u32,
+    pub right: u32,
+    pub bottom: u32,
+    pub left: u32,
 }
 
 #[derive(Serialize, Clone)]
@@ -147,6 +157,7 @@ pub fn identify(mkvmerge: &Path, file: &Path) -> Result<MkvInfo, String> {
             forced: p["forced_track"].as_bool().unwrap_or(false),
             enabled: p["enabled_track"].as_bool().unwrap_or(true),
             dims: p["pixel_dimensions"].as_str().unwrap_or("").to_string(),
+            cropping: parse_cropping(&p["cropping"])?,
             channels: p["audio_channels"].as_i64().unwrap_or(0),
             sample_rate: p["audio_sampling_frequency"].as_i64().unwrap_or(0),
             kind,
@@ -181,6 +192,65 @@ pub fn identify(mkvmerge: &Path, file: &Path) -> Result<MkvInfo, String> {
         attachments,
         chapters,
     })
+}
+
+fn parse_cropping(value: &Value) -> Result<CropMargins, String> {
+    if value.is_null() {
+        return Ok(CropMargins::default());
+    }
+    let raw = value
+        .as_str()
+        .ok_or("mkvmerge returned invalid cropping metadata")?;
+    let values: Vec<u32> = raw
+        .split(',')
+        .map(|part| {
+            part.trim()
+                .parse()
+                .map_err(|_| format!("Invalid cropping metadata: {raw}"))
+        })
+        .collect::<Result<_, _>>()?;
+    let [left, top, right, bottom] = values.as_slice() else {
+        return Err(format!("Invalid cropping metadata: {raw}"));
+    };
+    Ok(CropMargins {
+        top: *top,
+        right: *right,
+        bottom: *bottom,
+        left: *left,
+    })
+}
+
+#[cfg(test)]
+mod crop_metadata_tests {
+    use super::*;
+
+    #[test]
+    fn parses_mkvmerge_crop_order() {
+        let crop = parse_cropping(&serde_json::json!("10,20,30,40")).unwrap();
+        assert_eq!(
+            crop,
+            CropMargins {
+                top: 20,
+                right: 30,
+                bottom: 40,
+                left: 10
+            }
+        );
+    }
+
+    #[test]
+    fn missing_crop_metadata_defaults_to_zero() {
+        assert_eq!(
+            parse_cropping(&Value::Null).unwrap(),
+            CropMargins::default()
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_crop_metadata() {
+        assert!(parse_cropping(&serde_json::json!("10,20,30")).is_err());
+        assert!(parse_cropping(&serde_json::json!("10,20,30,nope")).is_err());
+    }
 }
 
 // ---------------------------------------------------------------------------
