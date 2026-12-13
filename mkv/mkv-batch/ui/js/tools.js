@@ -201,7 +201,7 @@ function cropPanel(page) {
     status.hidden = false;
     status.textContent = 'Loading preview…';
     try {
-      const dataUrl = await api.cropPreview(path, Number(range.value), width, height, crop);
+      const dataUrl = await api.cropPreview(path, Number(range.value), crop);
       if (request !== frameRequest) return;
       image.src = dataUrl;
       image.hidden = false;

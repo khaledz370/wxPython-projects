@@ -231,8 +231,6 @@ pub async fn crop_preview(
     state: State<'_, SettingsState>,
     path: String,
     time_ms: u64,
-    width: u32,
-    height: u32,
     top: u32,
     right: u32,
     bottom: u32,
@@ -242,16 +240,10 @@ pub async fn crop_preview(
     blocking(move || {
         let ffmpeg = config::ffmpeg_exe(&settings)
             .ok_or("ffmpeg not found. Set its path in Settings to preview video.")?;
-        let cropped_width = width
-            .checked_sub(left.checked_add(right).ok_or("Crop values are too large.")?)
-            .filter(|&value| value > 0)
-            .ok_or("Horizontal crop values exceed the video width.")?;
-        let cropped_height = height
-            .checked_sub(top.checked_add(bottom).ok_or("Crop values are too large.")?)
-            .filter(|&value| value > 0)
-            .ok_or("Vertical crop values exceed the video height.")?;
+        let horizontal_crop = left.checked_add(right).ok_or("Crop values are too large.")?;
+        let vertical_crop = top.checked_add(bottom).ok_or("Crop values are too large.")?;
         let filter = format!(
-            "crop={cropped_width}:{cropped_height}:{left}:{top}:exact=1,scale=w='min(960,iw)':h='min(540,ih)':force_original_aspect_ratio=decrease"
+            "crop=iw-{horizontal_crop}:ih-{vertical_crop}:{left}:{top}:exact=1,scale=w='min(960,iw)':h='min(540,ih)':force_original_aspect_ratio=decrease"
         );
         let seek = format!("{:.3}", time_ms as f64 / 1000.0);
         let output = process::command(&ffmpeg)
