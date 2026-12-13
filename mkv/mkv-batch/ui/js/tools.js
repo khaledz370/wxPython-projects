@@ -152,7 +152,13 @@ function sidecarPanel(page) {
 }
 
 function cropPanel(page) {
-  const image = h('img', { class: 'crop-video-frame', alt: 'Cropped video preview', hidden: true });
+  const image = h('img', { class: 'crop-video-frame', alt: 'Video frame with crop regions marked', hidden: true });
+  const maskTop = h('div', { class: 'crop-mask', hidden: true, 'aria-hidden': true });
+  const maskRight = h('div', { class: 'crop-mask', hidden: true, 'aria-hidden': true });
+  const maskBottom = h('div', { class: 'crop-mask', hidden: true, 'aria-hidden': true });
+  const maskLeft = h('div', { class: 'crop-mask', hidden: true, 'aria-hidden': true });
+  const masks = [maskTop, maskRight, maskBottom, maskLeft];
+  const keptBorder = h('div', { class: 'crop-kept-border', 'aria-hidden': true });
   const status = h('div', { class: 'crop-preview-status', role: 'status', 'aria-live': 'polite' }, 'Select a file to preview its crop.');
   const range = h('input', {
     class: 'crop-seek',
@@ -165,10 +171,19 @@ function cropPanel(page) {
     'aria-label': 'Seek video preview',
   });
   const time = h('span', { class: 'muted' }, '0:00 / 0:00');
+  const hideToggle = h('input', {
+    type: 'checkbox',
+    class: 'toggle',
+    checked: false,
+    disabled: true,
+    onchange: () => paint(),
+  });
+  const hideControl = h('label', { class: 'check small crop-hide-control' }, hideToggle, h('span', {}, 'Hide cropped area'));
   const meta = h('div', { class: 'preview-meta' });
   const box = h('div', { class: 'crop-info' },
-    h('div', { class: 'crop-frame' }, image, status),
+    h('div', { class: 'crop-frame' }, image, ...masks, keptBorder, status),
     h('div', { class: 'crop-seek-row' }, range, time),
+    hideControl,
     meta);
   let dims = null;
   let durationMs = 0;
@@ -201,11 +216,11 @@ function cropPanel(page) {
     status.hidden = false;
     status.textContent = 'Loading preview…';
     try {
-      const dataUrl = await api.cropPreview(path, Number(range.value), crop);
+      const dataUrl = await api.cropPreview(path, Number(range.value), { top: 0, right: 0, bottom: 0, left: 0 });
       if (request !== frameRequest) return;
       image.src = dataUrl;
       image.hidden = false;
-      status.hidden = true;
+      paint();
     } catch (e) {
       if (request !== frameRequest) return;
       image.hidden = true;
@@ -230,13 +245,59 @@ function cropPanel(page) {
     const crop = cropValues();
     const croppedWidth = width - crop.left - crop.right;
     const croppedHeight = height - crop.top - crop.bottom;
+    const invalid = croppedWidth <= 0 || croppedHeight <= 0;
     const target = page.values.mode === 'clear' ? `${width}×${height}` : `${croppedWidth}×${croppedHeight}`;
     meta.replaceChildren(
       h('span', {}, `Source ${width}×${height} → `),
-      h('strong', { class: croppedWidth <= 0 || croppedHeight <= 0 ? 'err-text' : '' }, target));
-    frameRequest++;
-    seek();
+      h('strong', { class: invalid ? 'err-text' : '' }, invalid ? 'invalid' : target));
+    if (invalid) {
+      status.hidden = false;
+      status.textContent = 'Crop values exceed the source dimensions.';
+      return;
+    }
+
+    const top = (crop.top / height) * 100;
+    const right = (crop.right / width) * 100;
+    const bottom = (crop.bottom / height) * 100;
+    const left = (crop.left / width) * 100;
+    Object.assign(maskTop.style, { top: '0', left: '0', right: '0', height: `${top}%` });
+    Object.assign(maskRight.style, { top: `${top}%`, right: '0', bottom: `${bottom}%`, width: `${right}%` });
+    Object.assign(maskBottom.style, { right: '0', bottom: '0', left: '0', height: `${bottom}%` });
+    Object.assign(maskLeft.style, { top: `${top}%`, bottom: `${bottom}%`, left: '0', width: `${left}%` });
+
+    const hideCropped = hideToggle.checked;
+    const cropIsVisible = page.values.mode !== 'clear';
+    masks.forEach((mask, index) => {
+      const value = [crop.top, crop.right, crop.bottom, crop.left][index];
+      mask.hidden = hideCropped || !cropIsVisible || value === 0;
+    });
+    const frameWidth = image.naturalWidth || width;
+    const frameHeight = image.naturalHeight || height;
+    frame.style.aspectRatio = hideCropped
+      ? `${(frameWidth * croppedWidth) / width} / ${(frameHeight * croppedHeight) / height}`
+      : `${frameWidth} / ${frameHeight}`;
+    if (hideCropped) {
+      image.style.width = `${(width / croppedWidth) * 100}%`;
+      image.style.height = `${(height / croppedHeight) * 100}%`;
+      image.style.left = `${(-crop.left / croppedWidth) * 100}%`;
+      image.style.top = `${(-crop.top / croppedHeight) * 100}%`;
+      Object.assign(keptBorder.style, { top: '0', right: '0', bottom: '0', left: '0' });
+    } else {
+      image.style.width = '100%';
+      image.style.height = '100%';
+      image.style.left = '0';
+      image.style.top = '0';
+      Object.assign(keptBorder.style, {
+        top: `${top}%`, right: `${right}%`, bottom: `${bottom}%`, left: `${left}%`,
+      });
+    }
+    if (image.src) {
+      image.hidden = false;
+      status.hidden = true;
+    }
   };
+  image.addEventListener('load', paint);
+  const frame = box.querySelector('.crop-frame');
   page.crop = {
     lastEdited: { leftRight: null, topBottom: null },
     async load(item) {
@@ -247,6 +308,7 @@ function cropPanel(page) {
       durationMs = 0;
       image.hidden = true;
       range.disabled = true;
+      hideToggle.disabled = true;
       range.value = 0;
       range.max = 0;
       meta.textContent = '';
@@ -264,8 +326,10 @@ function cropPanel(page) {
           durationMs = info.durationMs || 0;
           range.max = String(Math.max(0, durationMs - 100));
           range.disabled = durationMs <= 0;
+          hideToggle.disabled = false;
           updateTime();
           paint();
+          showFrame();
         } else status.textContent = 'No video track found.';
       } catch (e) {
         if (currentSelection === selection) status.textContent = String(e);
