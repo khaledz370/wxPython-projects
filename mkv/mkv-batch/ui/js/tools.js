@@ -152,14 +152,49 @@ function sidecarPanel(page) {
 }
 
 function cropPanel(page) {
-  const image = h('img', { class: 'crop-video-frame', alt: 'Video frame with crop regions marked', hidden: true });
-  const maskTop = h('div', { class: 'crop-mask', hidden: true, 'aria-hidden': true });
-  const maskRight = h('div', { class: 'crop-mask', hidden: true, 'aria-hidden': true });
-  const maskBottom = h('div', { class: 'crop-mask', hidden: true, 'aria-hidden': true });
-  const maskLeft = h('div', { class: 'crop-mask', hidden: true, 'aria-hidden': true });
-  const masks = [maskTop, maskRight, maskBottom, maskLeft];
-  const keptBorder = h('div', { class: 'crop-kept-border', 'aria-hidden': true });
-  const status = h('div', { class: 'crop-preview-status', role: 'status', 'aria-live': 'polite' }, 'Select a file to preview its crop.');
+  const makeFrame = (className, ...children) => {
+    const image = h('img', { class: 'crop-video-frame', alt: 'Video frame with crop regions marked', hidden: true });
+    const masks = Array.from({ length: 4 }, () =>
+      h('div', { class: 'crop-mask', hidden: true, 'aria-hidden': true }));
+    const border = h('div', { class: 'crop-kept-border', 'aria-hidden': true });
+    const status = h('div', { class: 'crop-preview-status', role: 'status', 'aria-live': 'polite' }, 'Select a file to preview its crop.');
+    return {
+      frame: h('div', { class: className }, image, ...masks, border, status, ...children),
+      image,
+      masks,
+      border,
+      status,
+    };
+  };
+  const openButton = h('button', {
+    class: 'btn small crop-expand-btn',
+    type: 'button',
+    title: 'Open full-screen crop editor',
+    'aria-label': 'Open full-screen crop editor',
+    disabled: true,
+    onclick: () => openEditor(),
+  }, icon('expand'), 'Expand');
+  const preview = makeFrame('crop-frame');
+  const editorEdgeSpecs = [
+    ['left', 'vertical', 'Left crop edge'],
+    ['right', 'vertical', 'Right crop edge'],
+    ['top', 'horizontal', 'Top crop edge'],
+    ['bottom', 'horizontal', 'Bottom crop edge'],
+  ];
+  const edgeHandles = Object.fromEntries(editorEdgeSpecs.map(([side, orientation, label]) => [
+    side,
+    h('div', {
+      class: `crop-editor-edge crop-editor-edge-${orientation} crop-editor-edge-${side}`,
+      role: 'separator',
+      tabindex: 0,
+      'aria-orientation': orientation,
+      'aria-label': label,
+      'aria-valuemin': 0,
+      'aria-valuemax': 0,
+      'aria-valuenow': 0,
+    }),
+  ]));
+  const editorView = makeFrame('crop-frame crop-editor-frame', ...Object.values(edgeHandles).reverse());
   const range = h('input', {
     class: 'crop-seek',
     type: 'range',
@@ -170,7 +205,18 @@ function cropPanel(page) {
     disabled: true,
     'aria-label': 'Seek video preview',
   });
+  const editorRange = h('input', {
+    class: 'crop-seek',
+    type: 'range',
+    min: 0,
+    max: 0,
+    step: 250,
+    value: 0,
+    disabled: true,
+    'aria-label': 'Seek video preview',
+  });
   const time = h('span', { class: 'muted' }, '0:00 / 0:00');
+  const editorTime = h('span', { class: 'muted' }, '0:00 / 0:00');
   const hideToggle = h('input', {
     type: 'checkbox',
     class: 'toggle',
@@ -180,17 +226,68 @@ function cropPanel(page) {
   });
   const hideControl = h('label', { class: 'check small crop-hide-control' }, hideToggle, h('span', {}, 'Hide cropped area'));
   const meta = h('div', { class: 'preview-meta' });
-  const box = h('div', { class: 'crop-info' },
-    h('div', { class: 'crop-frame' }, image, ...masks, keptBorder, status),
-    h('div', { class: 'crop-seek-row' }, range, time),
-    hideControl,
-    meta);
+  const editorMeta = h('div', { class: 'crop-editor-output preview-meta' });
+  const editorInputs = {};
+  const editorSyncToggles = {};
+  const editorFields = ['top', 'right', 'bottom', 'left'].map((side) => {
+    const label = side[0].toUpperCase() + side.slice(1);
+    const input = h('input', {
+      type: 'number',
+      min: 0,
+      max: 8000,
+      step: 1,
+      value: page.values[side] || 0,
+      'aria-label': `${label} crop in pixels`,
+    });
+    editorInputs[side] = input;
+    return h('label', { class: 'crop-editor-field' }, h('span', {}, label), input);
+  });
+  const editorSyncFields = [
+    ['syncLeftRight', 'Synchronize Left / Right'],
+    ['syncTopBottom', 'Synchronize Top / Bottom'],
+  ].map(([key, label]) => {
+    const input = h('input', {
+      type: 'checkbox',
+      class: 'toggle',
+      checked: !!page.values[key],
+      'aria-label': label,
+    });
+    editorSyncToggles[key] = input;
+    return h('label', { class: 'check small crop-editor-sync' }, input, h('span', {}, label));
+  });
+  const editorNote = h('p', { class: 'crop-editor-note field-note', hidden: true }, 'Choose Set crop in the main panel to adjust crop values.');
+  const closeButton = h('button', {
+    class: 'btn ghost small',
+    type: 'button',
+    onclick: () => closeEditor(),
+  }, icon('x'), 'Close');
+  const editorDialog = h('dialog', {
+    class: 'crop-editor',
+    'aria-labelledby': 'crop-editor-title',
+  },
+  h('div', { class: 'crop-editor-shell' },
+    h('header', { class: 'crop-editor-head' },
+      h('div', {}, h('div', { class: 'eyebrow' }, 'Crop'), h('h2', { id: 'crop-editor-title' }, 'Full-screen editor')),
+      closeButton),
+    h('div', { class: 'crop-editor-body' },
+      h('div', { class: 'crop-editor-preview' },
+        editorView.frame,
+        h('div', { class: 'crop-seek-row' }, editorRange, editorTime)),
+      h('aside', { class: 'crop-editor-controls' },
+        h('h3', {}, 'Pixels to crop'),
+        h('div', { class: 'crop-editor-fields' }, editorFields),
+        h('div', { class: 'crop-editor-sync' }, editorSyncFields),
+        editorNote,
+        editorMeta))));
+  const views = [preview, editorView];
   let dims = null;
   let durationMs = 0;
   let path = null;
   let selection = 0;
+  let cropRevision = 0;
   let frameRequest = 0;
   const seek = debounce(() => showFrame(), 180);
+  let drag = null;
 
   const cropValues = () => {
     if (page.values.mode === 'clear') return { top: 0, right: 0, bottom: 0, left: 0 };
@@ -208,38 +305,69 @@ function cropPanel(page) {
     const croppedWidth = width - crop.left - crop.right;
     const croppedHeight = height - crop.top - crop.bottom;
     if (croppedWidth <= 0 || croppedHeight <= 0) {
-      image.hidden = true;
-      status.hidden = false;
-      status.textContent = 'Crop values exceed the source dimensions.';
+      views.forEach((view) => {
+        view.image.hidden = true;
+        view.status.hidden = false;
+        view.status.textContent = 'Crop values exceed the source dimensions.';
+      });
       return;
     }
-    status.hidden = false;
-    status.textContent = 'Loading preview…';
+    views.forEach((view) => {
+      view.status.hidden = false;
+      view.status.textContent = 'Loading preview…';
+    });
     try {
       const dataUrl = await api.cropPreview(path, Number(range.value), width, height);
       if (request !== frameRequest) return;
-      image.src = dataUrl;
-      image.hidden = false;
+      views.forEach((view) => {
+        view.image.src = dataUrl;
+        view.image.hidden = false;
+      });
       paint();
     } catch (e) {
       if (request !== frameRequest) return;
-      image.hidden = true;
-      status.hidden = false;
-      status.textContent = String(e);
+      views.forEach((view) => {
+        view.image.hidden = true;
+        view.status.hidden = false;
+        view.status.textContent = String(e);
+      });
     }
   };
 
   const updateTime = () => {
-    time.textContent = `${fmtTime(Number(range.value))} / ${fmtTime(durationMs)}`;
+    const label = `${fmtTime(Number(range.value))} / ${fmtTime(durationMs)}`;
+    time.textContent = label;
+    editorTime.textContent = label;
   };
 
-  range.addEventListener('input', () => {
+  const seekTo = (source) => {
+    range.value = source.value;
+    editorRange.value = source.value;
     frameRequest++;
     updateTime();
     seek();
-  });
+  };
+  range.addEventListener('input', () => seekTo(range));
+  editorRange.addEventListener('input', () => seekTo(editorRange));
+
+  const syncEditorControls = () => {
+    Object.keys(editorInputs).forEach((side) => {
+      editorInputs[side].value = String(page.values[side] || 0);
+      editorInputs[side].disabled = page.values.mode === 'clear';
+    });
+    Object.entries(editorSyncToggles).forEach(([key, input]) => {
+      input.checked = !!page.values[key];
+      input.disabled = page.values.mode === 'clear';
+    });
+    const canEdit = page.values.mode !== 'clear';
+    editorNote.hidden = canEdit;
+    editorNote.textContent = canEdit
+      ? ''
+      : 'Choose Set crop in the main panel to adjust crop values.';
+  };
 
   const paint = () => {
+    syncEditorControls();
     if (!dims) return;
     const [width, height] = dims;
     const crop = cropValues();
@@ -247,12 +375,18 @@ function cropPanel(page) {
     const croppedHeight = height - crop.top - crop.bottom;
     const invalid = croppedWidth <= 0 || croppedHeight <= 0;
     const target = page.values.mode === 'clear' ? `${width}×${height}` : `${croppedWidth}×${croppedHeight}`;
-    meta.replaceChildren(
+    const size = [
       h('span', {}, `Source ${width}×${height} → `),
-      h('strong', { class: invalid ? 'err-text' : '' }, invalid ? 'invalid' : target));
+      h('strong', { class: invalid ? 'err-text' : '' }, invalid ? 'invalid' : target),
+    ];
+    meta.replaceChildren(...size);
+    editorMeta.replaceChildren(...size.map((node) => node.cloneNode(true)));
     if (invalid) {
-      status.hidden = false;
-      status.textContent = 'Crop values exceed the source dimensions.';
+      views.forEach((view) => {
+        view.status.hidden = false;
+        view.status.textContent = 'Crop values exceed the source dimensions.';
+      });
+      Object.values(edgeHandles).forEach((handle) => { handle.hidden = true; });
       return;
     }
 
@@ -260,62 +394,192 @@ function cropPanel(page) {
     const right = (crop.right / width) * 100;
     const bottom = (crop.bottom / height) * 100;
     const left = (crop.left / width) * 100;
-    Object.assign(maskTop.style, { top: '0', left: '0', right: '0', height: `${top}%` });
-    Object.assign(maskRight.style, { top: `${top}%`, right: '0', bottom: `${bottom}%`, width: `${right}%` });
-    Object.assign(maskBottom.style, { right: '0', bottom: '0', left: '0', height: `${bottom}%` });
-    Object.assign(maskLeft.style, { top: `${top}%`, bottom: `${bottom}%`, left: '0', width: `${left}%` });
-
     const hideCropped = hideToggle.checked;
-    const cropIsVisible = page.values.mode !== 'clear';
-    masks.forEach((mask, index) => {
-      const value = [crop.top, crop.right, crop.bottom, crop.left][index];
-      mask.hidden = hideCropped || !cropIsVisible || value === 0;
-    });
-    const frameWidth = image.naturalWidth || width;
-    const frameHeight = image.naturalHeight || height;
-    frame.style.aspectRatio = hideCropped
-      ? `${(frameWidth * croppedWidth) / width} / ${(frameHeight * croppedHeight) / height}`
-      : `${frameWidth} / ${frameHeight}`;
-    if (hideCropped) {
-      image.style.width = `${(width / croppedWidth) * 100}%`;
-      image.style.height = `${(height / croppedHeight) * 100}%`;
-      image.style.left = `${(-crop.left / croppedWidth) * 100}%`;
-      image.style.top = `${(-crop.top / croppedHeight) * 100}%`;
-      Object.assign(keptBorder.style, { top: '0', right: '0', bottom: '0', left: '0' });
-    } else {
-      image.style.width = '100%';
-      image.style.height = '100%';
-      image.style.left = '0';
-      image.style.top = '0';
-      Object.assign(keptBorder.style, {
-        top: `${top}%`, right: `${right}%`, bottom: `${bottom}%`, left: `${left}%`,
+    const cropIsSet = page.values.mode !== 'clear';
+    views.forEach((view) => {
+      const { image: viewImage, masks, border, frame, status } = view;
+      const hideView = view === preview && hideCropped;
+      Object.assign(masks[0].style, { top: '0', left: '0', right: '0', height: `${top}%` });
+      Object.assign(masks[1].style, { top: `${top}%`, right: '0', bottom: `${bottom}%`, width: `${right}%` });
+      Object.assign(masks[2].style, { right: '0', bottom: '0', left: '0', height: `${bottom}%` });
+      Object.assign(masks[3].style, { top: `${top}%`, bottom: `${bottom}%`, left: '0', width: `${left}%` });
+      masks.forEach((mask, index) => {
+        const value = [crop.top, crop.right, crop.bottom, crop.left][index];
+        mask.hidden = hideView || !cropIsSet || value === 0;
       });
-    }
-    if (image.src) {
-      image.hidden = false;
-      status.hidden = true;
+      const frameWidth = viewImage.naturalWidth || width;
+      const frameHeight = viewImage.naturalHeight || height;
+      frame.style.aspectRatio = hideView
+        ? `${(frameWidth * croppedWidth) / width} / ${(frameHeight * croppedHeight) / height}`
+        : `${frameWidth} / ${frameHeight}`;
+      if (hideView) {
+        viewImage.style.width = `${(width / croppedWidth) * 100}%`;
+        viewImage.style.height = `${(height / croppedHeight) * 100}%`;
+        viewImage.style.left = `${(-crop.left / croppedWidth) * 100}%`;
+        viewImage.style.top = `${(-crop.top / croppedHeight) * 100}%`;
+        Object.assign(border.style, { top: '0', right: '0', bottom: '0', left: '0' });
+      } else {
+        viewImage.style.width = '100%';
+        viewImage.style.height = '100%';
+        viewImage.style.left = '0';
+        viewImage.style.top = '0';
+        Object.assign(border.style, {
+          top: `${top}%`, right: `${right}%`, bottom: `${bottom}%`, left: `${left}%`,
+        });
+      }
+      if (viewImage.src) {
+        viewImage.hidden = false;
+        status.hidden = true;
+      }
+    });
+    const editable = page.values.mode === 'set' && !invalid;
+    Object.entries(edgeHandles).forEach(([side, handle]) => {
+      handle.hidden = !editable;
+      const value = crop[side];
+      handle.setAttribute('aria-valuemax', String(maxMargin(side)));
+      handle.setAttribute('aria-valuenow', String(value));
+      handle.setAttribute('aria-valuetext', `${value} pixels`);
+      const style = handle.style;
+      if (side === 'left') Object.assign(style, { left: `${left}%`, top: `${top}%`, bottom: `${bottom}%` });
+      if (side === 'right') Object.assign(style, { right: `${right}%`, top: `${top}%`, bottom: `${bottom}%` });
+      if (side === 'top') Object.assign(style, { top: `${top}%`, left: `${left}%`, right: `${right}%` });
+      if (side === 'bottom') Object.assign(style, { bottom: `${bottom}%`, left: `${left}%`, right: `${right}%` });
+    });
+  };
+  views.forEach((view) => view.image.addEventListener('load', paint));
+
+  function applyEditorValue(key, value) {
+    page.values[key] = value;
+    page.tool.onValues?.(page, key, value);
+    page.updateRunbar();
+  }
+
+  function maxMargin(side) {
+    const crop = cropValues();
+    const horizontal = side === 'left' || side === 'right';
+    const limit = horizontal ? dims[0] : dims[1];
+    const pair = horizontal ? ['left', 'right'] : ['top', 'bottom'];
+    const sync = page.values[horizontal ? 'syncLeftRight' : 'syncTopBottom'];
+    return sync
+      ? Math.floor((limit - 1) / 2)
+      : limit - 1 - crop[pair[side === pair[0] ? 1 : 0]];
+  }
+
+  function resizeSide(side, requested) {
+    if (!dims || page.values.mode !== 'set') return;
+    const value = Math.max(0, Math.min(maxMargin(side), Math.round(requested)));
+    applyEditorValue(side, value);
+  }
+
+  const beginDrag = (side, event) => {
+    if (event.button !== undefined && event.button !== 0) return;
+    if (page.values.mode !== 'set' || !dims) return;
+    event.preventDefault();
+    const handle = edgeHandles[side];
+    drag = { side, pointerId: event.pointerId, rect: editorView.frame.getBoundingClientRect() };
+    handle.setPointerCapture(event.pointerId);
+  };
+  const moveDrag = (event) => {
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const { side, rect } = drag;
+    const horizontal = side === 'left' || side === 'right';
+    const position = horizontal
+      ? (event.clientX - rect.left) / rect.width
+      : (event.clientY - rect.top) / rect.height;
+    const fraction = Math.max(0, Math.min(1, position));
+    const dimension = horizontal ? dims[0] : dims[1];
+    const requested = side === 'left' || side === 'top'
+      ? fraction * dimension
+      : (1 - fraction) * dimension;
+    resizeSide(side, requested);
+  };
+  const handleKeys = (side, event) => {
+    const step = event.shiftKey ? 10 : 1;
+    const movement = {
+      left: { ArrowLeft: -step, ArrowRight: step },
+      right: { ArrowLeft: step, ArrowRight: -step },
+      top: { ArrowUp: -step, ArrowDown: step },
+      bottom: { ArrowUp: step, ArrowDown: -step },
+    }[side][event.key];
+    if (movement !== undefined) {
+      event.preventDefault();
+      resizeSide(side, cropValues()[side] + movement);
+    } else if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      resizeSide(side, event.key === 'Home' ? 0 : maxMargin(side));
     }
   };
-  image.addEventListener('load', paint);
-  const frame = box.querySelector('.crop-frame');
+  Object.entries(edgeHandles).forEach(([side, handle]) => {
+    handle.addEventListener('pointerdown', (event) => beginDrag(side, event));
+    handle.addEventListener('pointermove', moveDrag);
+    handle.addEventListener('pointerup', () => { drag = null; });
+    handle.addEventListener('pointercancel', () => { drag = null; });
+    handle.addEventListener('keydown', (event) => handleKeys(side, event));
+  });
+  Object.entries(editorInputs).forEach(([side, input]) => {
+    input.addEventListener('input', () => applyEditorValue(side, Math.max(0, Math.trunc(Number(input.value) || 0))));
+  });
+  Object.entries(editorSyncToggles).forEach(([key, input]) => {
+    input.addEventListener('change', () => applyEditorValue(key, input.checked));
+  });
+  function openEditor() {
+    if (!dims || editorDialog.open) return;
+    editorDialog.showModal();
+    closeButton.focus();
+  }
+  function closeEditor() {
+    if (editorDialog.open) editorDialog.close();
+  }
+  function resetCropValues() {
+    cropRevision++;
+    Object.assign(page.values, { top: 0, right: 0, bottom: 0, left: 0 });
+    page.crop.lastEdited = { leftRight: null, topBottom: null };
+    page.renderForm();
+    page.updateRunbar();
+    paint();
+  }
+  editorDialog.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    closeEditor();
+  });
+  editorDialog.addEventListener('close', () => openButton.focus());
+  const box = h('div', { class: 'crop-info' },
+    preview.frame,
+    h('div', { class: 'crop-seek-row' }, range, time),
+    hideControl,
+    meta);
   page.crop = {
     lastEdited: { leftRight: null, topBottom: null },
+    reset: resetCropValues,
     async load(item) {
       const currentSelection = ++selection;
+      const currentCropRevision = cropRevision;
       frameRequest++;
       path = item?.path || null;
       dims = null;
       durationMs = 0;
-      image.hidden = true;
+      views.forEach((view) => {
+        view.image.hidden = true;
+        view.status.hidden = false;
+        view.status.textContent = 'Reading video…';
+      });
       range.disabled = true;
+      editorRange.disabled = true;
       hideToggle.disabled = true;
+      openButton.disabled = true;
       range.value = 0;
+      editorRange.value = 0;
       range.max = 0;
+      editorRange.max = 0;
       meta.textContent = '';
+      editorMeta.textContent = '';
       time.textContent = '0:00 / 0:00';
-      if (!item) { status.textContent = 'Select a file to preview its crop.'; return; }
-      status.hidden = false;
-      status.textContent = 'Reading video…';
+      editorTime.textContent = '0:00 / 0:00';
+      if (!item) {
+        views.forEach((view) => { view.status.textContent = 'Select a file to preview its crop.'; });
+        page.crop.reset();
+        return;
+      }
       try {
         const info = await api.identify(item.path);
         if (currentSelection !== selection) return;
@@ -323,31 +587,39 @@ function cropPanel(page) {
         const m = v?.dims?.match(/(\d+)x(\d+)/);
         if (m) {
           dims = [Number(m[1]), Number(m[2])];
-          page.crop.lastEdited = { leftRight: null, topBottom: null };
-          const crop = v.cropping || {};
-          Object.assign(page.values, {
-            top: Number(crop.top) || 0,
-            right: Number(crop.right) || 0,
-            bottom: Number(crop.bottom) || 0,
-            left: Number(crop.left) || 0,
-          });
-          page.renderForm();
+          if (currentCropRevision === cropRevision) {
+            page.crop.lastEdited = { leftRight: null, topBottom: null };
+            const crop = v.cropping || {};
+            Object.assign(page.values, {
+              top: Number(crop.top) || 0,
+              right: Number(crop.right) || 0,
+              bottom: Number(crop.bottom) || 0,
+              left: Number(crop.left) || 0,
+            });
+            page.renderForm();
+          }
           page.updateRunbar();
           durationMs = info.durationMs || 0;
           range.max = String(Math.max(0, durationMs - 100));
+          editorRange.max = range.max;
           range.disabled = durationMs <= 0;
+          editorRange.disabled = durationMs <= 0;
           hideToggle.disabled = false;
+          openButton.disabled = false;
           updateTime();
           paint();
           showFrame();
-        } else status.textContent = 'No video track found.';
+        } else views.forEach((view) => { view.status.textContent = 'No video track found.'; });
       } catch (e) {
-        if (currentSelection === selection) status.textContent = String(e);
+        if (currentSelection === selection) {
+          views.forEach((view) => { view.status.textContent = String(e); });
+        }
       }
     },
     paint,
   };
-  return sideCard('Preview', box);
+  const heading = h('div', { class: 'side-title crop-preview-title' }, h('span', {}, 'Preview'), openButton);
+  return h('div', { class: 'side-card' }, heading, box, editorDialog);
 }
 
 function cropSyncField(key, label) {
@@ -763,6 +1035,9 @@ export const TOOLS = [
         }
       }
       page.crop.paint();
+    },
+    afterJob: (page) => {
+      queueMicrotask(() => page.crop.reset());
     },
     collect: (v) => ({ top: v.top, right: v.right, bottom: v.bottom, left: v.left, clear: v.mode === 'clear' }),
     validate: (v) => (v.mode === 'set' && !(v.top || v.right || v.bottom || v.left) ? 'Enter at least one crop value.' : null),

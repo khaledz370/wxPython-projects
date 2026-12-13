@@ -478,6 +478,51 @@ input[type="checkbox"].toggle:checked::after { transform: translateX(13px); back
 .crop-seek-row { display: flex; align-items: center; gap: 10px; }
 .crop-seek { flex: 1; min-width: 0; accent-color: var(--accent); }
 .crop-hide-control { align-items: center; }
+.crop-preview-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.crop-expand-btn { padding: 4px 8px; font-size: 11.5px; letter-spacing: normal; text-transform: none; }
+.crop-expand-btn .ico-wrap { color: var(--accent); }
+.crop-expand-btn:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); }
+.crop-editor:not([open]) { display: none; }
+.crop-editor[open] {
+  position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh;
+  max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
+  color: var(--text); background: var(--bg);
+}
+.crop-editor::backdrop { background: rgba(5, 8, 12, .94); }
+.crop-editor-shell { box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; height: 100%; padding: clamp(12px, 2vw, 24px); }
+.crop-editor-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.crop-editor-head h2 { margin: 2px 0 0; font-size: 20px; }
+.crop-editor-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 320px); gap: 16px; flex: 1; min-height: 0; }
+.crop-editor-preview { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 10px; min-width: 0; min-height: 0; }
+.crop-editor-frame { width: 100%; max-height: 100%; align-self: center; justify-self: center; }
+.crop-editor-controls { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow-y: auto; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.crop-editor-controls h3 { margin: 0; font-size: 14px; }
+.crop-editor-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.crop-editor-field { display: flex; flex-direction: column; gap: 6px; color: var(--text-2); font-size: 12px; }
+.crop-editor-field input { box-sizing: border-box; width: 100%; min-height: 38px; }
+.crop-editor-sync { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.crop-editor-note { margin: 0; }
+.crop-editor-output { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line-soft); }
+.crop-editor-edge { position: absolute; z-index: 4; display: block; margin: 0; padding: 0; border: 0; background: transparent; touch-action: none; }
+.crop-editor-edge[hidden] { display: none; }
+.crop-editor-edge-vertical { width: 18px; transform: translateX(-50%); cursor: ew-resize; }
+.crop-editor-edge-horizontal { height: 18px; transform: translateY(-50%); cursor: ns-resize; }
+.crop-editor-edge-right { transform: translateX(50%); }
+.crop-editor-edge-bottom { transform: translateY(50%); }
+.crop-editor-edge-vertical::after, .crop-editor-edge-horizontal::after {
+  content: ""; position: absolute; top: 50%; left: 50%; border-radius: 3px; background: transparent; transform: translate(-50%, -50%);
+}
+.crop-editor-edge-vertical::after { width: 3px; height: 26px; }
+.crop-editor-edge-horizontal::after { width: 26px; height: 3px; }
+.crop-editor-edge-vertical:hover::after, .crop-editor-edge-horizontal:hover::after,
+.crop-editor-edge-vertical:focus-visible::after, .crop-editor-edge-horizontal:focus-visible::after {
+  background: var(--accent); box-shadow: 0 0 10px var(--accent);
+}
+.crop-editor-edge:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 760px) {
+  .crop-editor-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  .crop-editor-controls { max-height: 38vh; }
+}
 
 .sel {
   display: inline-block; font: 600 11px "Cascadia Mono", Consolas, monospace; padding: 1px 6px;

@@ -50,6 +50,7 @@ const PATHS = {
   tray: '<path d="M6 10l6 6 6-6"/>',
   minimize: '<path d="M5 12h14"/>',
   maximize: '<rect x="4" y="4" width="16" height="16" rx="2"/>',
+  expand: '<path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/>',
   restore: '<rect x="8" y="4" width="12" height="12" rx="1.5"/><path d="M4 8v12h12"/>',
 };
 
