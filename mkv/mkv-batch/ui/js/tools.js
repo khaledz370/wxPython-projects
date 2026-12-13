@@ -238,6 +238,7 @@ function cropPanel(page) {
     seek();
   };
   page.crop = {
+    lastEdited: { leftRight: null, topBottom: null },
     async load(item) {
       const currentSelection = ++selection;
       frameRequest++;
@@ -273,6 +274,24 @@ function cropPanel(page) {
     paint,
   };
   return sideCard('Preview', box);
+}
+
+function cropSyncField(key, label) {
+  return {
+    type: 'custom',
+    key,
+    default: true,
+    render: (values, set) => {
+      const input = h('input', {
+        type: 'checkbox',
+        class: 'toggle',
+        checked: !!values[key],
+        'aria-label': `Synchronize ${label.replace(' / ', ' and ').toLowerCase()} crop values`,
+        onchange: () => set(key, input.checked),
+      });
+      return h('label', { class: 'check small crop-sync' }, input, h('span', {}, label));
+    },
+  };
 }
 
 function presetPanel(page) {
@@ -637,11 +656,40 @@ export const TOOLS = [
         { type: 'number', key: 'bottom', label: 'Bottom', min: 0, max: 8000 },
         { type: 'number', key: 'left', label: 'Left', min: 0, max: 8000 },
       ] },
+      { type: 'row', label: 'Sync values', show: (v) => v.mode === 'set', children: [
+        cropSyncField('syncLeftRight', 'Left / Right'),
+        cropSyncField('syncTopBottom', 'Top / Bottom'),
+      ] },
       { type: 'note', text: 'mpv, VLC and MPC-HC honour pixel crop. Some TVs and hardware players ignore it.' },
     ],
     side: (page) => cropPanel(page),
     onFocus: (item, page) => page.crop.load(item),
-    onValues: (page) => page.crop.paint(),
+    onValues: (page, key) => {
+      const pairs = [
+        { flag: 'syncLeftRight', first: 'left', second: 'right', memory: 'leftRight' },
+        { flag: 'syncTopBottom', first: 'top', second: 'bottom', memory: 'topBottom' },
+      ];
+      const edited = pairs.find((pair) => key === pair.first || key === pair.second);
+      if (edited) {
+        page.crop.lastEdited[edited.memory] = key;
+        if (page.values[edited.flag]) {
+          const other = key === edited.first ? edited.second : edited.first;
+          page.values[other] = page.values[key];
+          const input = page.form.byKey[other]?.querySelector('input[type="number"]');
+          if (input) input.value = String(page.values[key]);
+        }
+      } else {
+        const enabled = pairs.find((pair) => key === pair.flag);
+        if (enabled && page.values[key]) {
+          const source = page.crop.lastEdited[enabled.memory] || enabled.first;
+          const other = source === enabled.first ? enabled.second : enabled.first;
+          page.values[other] = page.values[source];
+          const input = page.form.byKey[other]?.querySelector('input[type="number"]');
+          if (input) input.value = String(page.values[source]);
+        }
+      }
+      page.crop.paint();
+    },
     collect: (v) => ({ top: v.top, right: v.right, bottom: v.bottom, left: v.left, clear: v.mode === 'clear' }),
     validate: (v) => (v.mode === 'set' && !(v.top || v.right || v.bottom || v.left) ? 'Enter at least one crop value.' : null),
   },
