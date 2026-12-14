@@ -2,6 +2,7 @@
 //! streaming their output line by line and killing them on cancel.
 
 use crate::jobs::{JobCtx, CANCELLED};
+use std::collections::VecDeque;
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -133,4 +134,47 @@ fn pump(mut reader: impl Read, stream: Stream, tx: Sender<(Stream, String)>) {
     if !line.is_empty() {
         let _ = tx.send((stream, String::from_utf8_lossy(&line).into_owned()));
     }
+}
+
+fn parse_ffmpeg_duration(line: &str) -> Option<f64> {
+    let rest = line.trim_start().strip_prefix("Duration: ")?;
+    let stamp = rest.split(',').next()?.trim();
+    let mut parts = stamp.split(':');
+    let h: f64 = parts.next()?.parse().ok()?;
+    let m: f64 = parts.next()?.parse().ok()?;
+    let s: f64 = parts.next()?.parse().ok()?;
+    Some(h * 3600.0 + m * 60.0 + s)
+}
+
+/// Runs an ffmpeg command that emits `-progress pipe:1 -nostats` and maps progress into `range`.
+pub fn run_ffmpeg(ctx: &JobCtx, index: usize, cmd: Command, range: (f32, f32)) -> Result<(), String> {
+    let mut duration = 0.0;
+    let mut last_errors: VecDeque<String> = VecDeque::new();
+    let code = run(ctx, cmd, |stream, line| match stream {
+        Stream::Err => {
+            if duration == 0.0 {
+                if let Some(d) = parse_ffmpeg_duration(line) {
+                    duration = d;
+                }
+            }
+            last_errors.push_back(line.trim().to_string());
+            if last_errors.len() > 3 {
+                last_errors.pop_front();
+            }
+        }
+        Stream::Out => {
+            let value = line.strip_prefix("out_time_us=").or_else(|| line.strip_prefix("out_time_ms="));
+            if let Some(us) = value.and_then(|v| v.trim().parse::<f64>().ok()) {
+                if duration > 0.0 {
+                    let frac = (us / 1e6 / duration).clamp(0.0, 1.0) as f32;
+                    ctx.progress(index, range.0 + (range.1 - range.0) * frac);
+                }
+            }
+        }
+    })?;
+    if code != 0 {
+        let detail: Vec<String> = last_errors.into_iter().collect();
+        return Err(format!("ffmpeg failed: {}", detail.join(" | ")));
+    }
+    Ok(())
 }

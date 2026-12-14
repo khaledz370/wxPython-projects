@@ -563,33 +563,42 @@ fn codec_ext(codec_id: &str) -> &'static str {
         .unwrap_or("bin")
 }
 
-pub fn extract(ctx: &JobCtx, s: &Settings, list: &[PathBuf], opts: Value) -> Result<Summary, String> {
-    let o: ExtractOpts = parse_opts(opts)?;
-    let t = tools(s)?;
-    Ok(run_files(ctx, list, s.parallel_files.clamp(1, 16), |i, f| extract_one(ctx, &t, &o, i, f)))
-}
-
-fn extract_one(ctx: &JobCtx, t: &Tools, o: &ExtractOpts, index: usize, file: &Path) -> FileResult {
-    if !is_matroska(file) {
-        return Ok(Outcome::Skipped("mkvextract only reads Matroska/WebM, remux it to MKV first".into()));
-    }
-    let info = identify(&t.mkvmerge, file)?;
+fn extract_out_dir(file: &Path, o: &ExtractOpts) -> PathBuf {
     let stem = files::stem_of(file);
     let base = if o.out_dir.trim().is_empty() {
         file.parent().unwrap_or(Path::new(".")).to_path_buf()
     } else {
         PathBuf::from(o.out_dir.trim())
     };
-    let out_dir = match (o.single_folder, o.out_dir.trim().is_empty()) {
+    match (o.single_folder, o.out_dir.trim().is_empty()) {
         (true, true) => base.join("extracted"),
         (true, false) => base,
         (false, true) => base.join(format!("{stem}_extracted")),
         (false, false) => base.join(files::sanitize(&stem)),
-    };
+    }
+}
+
+struct SelectedExtract {
+    raw_tracks: Vec<Track>,
+    mka_ids: Vec<i64>,
+    want_attachments: bool,
+    want_chapters: bool,
+}
+
+impl SelectedExtract {
+    fn extract_any(&self) -> bool {
+        !self.raw_tracks.is_empty() || self.want_attachments || self.want_chapters
+    }
+
+    fn is_empty(&self) -> bool {
+        !self.extract_any() && self.mka_ids.is_empty()
+    }
+}
+
+fn select_extract_items(info: &MkvInfo, o: &ExtractOpts) -> SelectedExtract {
     let wanted = langs::tokens(&o.langs);
     let lang_ok = |t: &Track| wanted.is_empty() || wanted.iter().any(|w| langs::matches(&t.language, w));
-
-    let mut track_specs = Vec::new();
+    let mut raw_tracks = Vec::new();
     let mut mka_ids = Vec::new();
     for tr in &info.tracks {
         let want = match tr.kind.as_str() {
@@ -603,23 +612,223 @@ fn extract_one(ctx: &JobCtx, t: &Tools, o: &ExtractOpts, index: usize, file: &Pa
         }
         if tr.kind == "audio" && o.audio_as_mka {
             mka_ids.push(tr.id);
-            continue;
+        } else {
+            raw_tracks.push(tr.clone());
         }
-        let label = match tr.kind.as_str() {
+    }
+    SelectedExtract {
+        raw_tracks,
+        mka_ids,
+        want_attachments: o.attachments && !info.attachments.is_empty(),
+        want_chapters: o.chapters && info.chapters > 0,
+    }
+}
+
+fn build_extract_remux_args(
+    file: &Path,
+    temp_mkv: &Path,
+    raw_tracks: &[Track],
+    want_attachments: bool,
+    want_chapters: bool,
+) -> Vec<OsString> {
+    let mut a = Args::new();
+    a.add("-o").add(temp_mkv);
+    let ids_for = |kind: &str| -> Vec<i64> {
+        raw_tracks.iter().filter(|t| t.kind == kind).map(|t| t.id).collect()
+    };
+    let v_ids = ids_for("video");
+    if v_ids.is_empty() {
+        a.add("--no-video");
+    } else {
+        a.add("--video-tracks").add(join_ids(&v_ids));
+    }
+    let a_ids = ids_for("audio");
+    if a_ids.is_empty() {
+        a.add("--no-audio");
+    } else {
+        a.add("--audio-tracks").add(join_ids(&a_ids));
+    }
+    let s_ids = ids_for("subtitles");
+    if s_ids.is_empty() {
+        a.add("--no-subtitles");
+    } else {
+        a.add("--subtitle-tracks").add(join_ids(&s_ids));
+    }
+    if !want_attachments {
+        a.add("--no-attachments");
+    }
+    if !want_chapters {
+        a.add("--no-chapters");
+    }
+    a.add(file);
+    a.0
+}
+
+fn pair_remuxed_tracks(raw_tracks: &[Track], temp_info: &MkvInfo) -> Vec<(Track, Track)> {
+    let mut pairs = Vec::new();
+    for kind in ["video", "audio", "subtitles"] {
+        let orig = raw_tracks.iter().filter(|t| t.kind == kind);
+        let remuxed = temp_info.of_kind(kind);
+        for (o_tr, t_tr) in orig.zip(remuxed) {
+            pairs.push((o_tr.clone(), t_tr.clone()));
+        }
+    }
+    pairs
+}
+
+fn remux_via_ffmpeg(
+    ctx: &JobCtx,
+    index: usize,
+    ffmpeg: &Path,
+    file: &Path,
+    temp_mkv: &Path,
+    o: &ExtractOpts,
+    range: (f32, f32),
+) -> Result<(), String> {
+    let mut cmd = process::command(ffmpeg);
+    cmd.args(["-hide_banner", "-nostdin", "-y", "-i"]).arg(file);
+    if o.video {
+        cmd.args(["-map", "0:v?"]);
+    }
+    if o.audio {
+        cmd.args(["-map", "0:a?"]);
+    }
+    if o.subtitles {
+        cmd.args(["-map", "0:s?"]);
+    }
+    if o.attachments {
+        cmd.args(["-map", "0:t?"]);
+    }
+    if !o.video && !o.audio && !o.subtitles && !o.attachments {
+        cmd.args(["-vn", "-an", "-sn", "-dn"]);
+    }
+    if !o.chapters {
+        cmd.args(["-map_chapters", "-1"]);
+    }
+    cmd.args(["-c", "copy", "-progress", "pipe:1", "-nostats"]).arg(temp_mkv);
+    process::run_ffmpeg(ctx, index, cmd, range)
+}
+
+pub fn extract(ctx: &JobCtx, s: &Settings, list: &[PathBuf], opts: Value) -> Result<Summary, String> {
+    let o: ExtractOpts = parse_opts(opts)?;
+    let t = tools(s)?;
+    Ok(run_files(ctx, list, s.parallel_files.clamp(1, 16), |i, f| extract_one(ctx, s, &t, &o, i, f)))
+}
+
+fn extract_one(ctx: &JobCtx, s: &Settings, t: &Tools, o: &ExtractOpts, index: usize, file: &Path) -> FileResult {
+    let stem = files::stem_of(file);
+    let out_dir = extract_out_dir(file, o);
+    let mut warnings = Vec::new();
+    let mut temp_mkv: Option<TempFile> = None;
+
+    let (info, track_pairs, mka_ids, extract_src, mka_src, extract_range, mka_range) = if is_matroska(file) {
+        let info = identify(&t.mkvmerge, file)?;
+        let sel = select_extract_items(&info, o);
+        if sel.is_empty() {
+            return Ok(Outcome::Skipped("nothing matches the selected track types / languages".into()));
+        }
+        let pairs: Vec<(Track, Track)> = sel.raw_tracks.iter().map(|tr| (tr.clone(), tr.clone())).collect();
+        let split = if sel.extract_any() && !sel.mka_ids.is_empty() { 50.0 } else { 100.0 };
+        let extract_range = (0.0, split);
+        let mka_range = (if sel.extract_any() { split } else { 0.0 }, 100.0);
+        (info, pairs, sel.mka_ids, file.to_path_buf(), file.to_path_buf(), extract_range, mka_range)
+    } else {
+        match identify(&t.mkvmerge, file) {
+            Ok(orig_info) => {
+                let sel = select_extract_items(&orig_info, o);
+                if sel.is_empty() {
+                    return Ok(Outcome::Skipped("nothing matches the selected track types / languages".into()));
+                }
+                if sel.extract_any() {
+                    let tmp = TempFile::new(ctx.temp_dir()?.join(format!("extract-{index}.mkv")));
+                    files::check_space(tmp.path(), if o.video { files::size_of(file) } else { 0 })?;
+                    let remux_end = if sel.mka_ids.is_empty() { 50.0 } else { 40.0 };
+                    let extract_end = if sel.mka_ids.is_empty() { 100.0 } else { 75.0 };
+                    let remux_args = build_extract_remux_args(
+                        file,
+                        tmp.path(),
+                        &sel.raw_tracks,
+                        sel.want_attachments,
+                        sel.want_chapters,
+                    );
+                    warnings.extend(run_tool(ctx, index, &t.mkvmerge, &remux_args, (0.0, remux_end))?);
+                    let temp_info = identify(&t.mkvmerge, tmp.path())?;
+                    let pairs = pair_remuxed_tracks(&sel.raw_tracks, &temp_info);
+                    let tmp_path = tmp.path().to_path_buf();
+                    temp_mkv = Some(tmp);
+                    (
+                        temp_info,
+                        pairs,
+                        sel.mka_ids,
+                        tmp_path,
+                        file.to_path_buf(),
+                        (remux_end, extract_end),
+                        (extract_end, 100.0),
+                    )
+                } else {
+                    (
+                        orig_info,
+                        Vec::new(),
+                        sel.mka_ids,
+                        file.to_path_buf(),
+                        file.to_path_buf(),
+                        (0.0, 0.0),
+                        (0.0, 100.0),
+                    )
+                }
+            }
+            Err(mkv_err) => {
+                let Some(ffmpeg) = config::ffmpeg_exe(s) else {
+                    return Err(mkv_err);
+                };
+                let tmp = TempFile::new(ctx.temp_dir()?.join(format!("extract-{index}.mkv")));
+                files::check_space(tmp.path(), if o.video { files::size_of(file) } else { 0 })?;
+                if let Err(ff_err) = remux_via_ffmpeg(ctx, index, &ffmpeg, file, tmp.path(), o, (0.0, 45.0)) {
+                    if ff_err.contains("does not contain any stream") {
+                        return Ok(Outcome::Skipped("nothing matches the selected track types / languages".into()));
+                    }
+                    return Err(ff_err);
+                }
+                let temp_info = identify(&t.mkvmerge, tmp.path())?;
+                let sel = select_extract_items(&temp_info, o);
+                if sel.is_empty() {
+                    return Ok(Outcome::Skipped("nothing matches the selected track types / languages".into()));
+                }
+                let pairs: Vec<(Track, Track)> = sel.raw_tracks.iter().map(|tr| (tr.clone(), tr.clone())).collect();
+                let extract_end = if sel.mka_ids.is_empty() { 100.0 } else { 75.0 };
+                let mka_start = if sel.extract_any() { extract_end } else { 45.0 };
+                let tmp_path = tmp.path().to_path_buf();
+                temp_mkv = Some(tmp);
+                (
+                    temp_info,
+                    pairs,
+                    sel.mka_ids,
+                    tmp_path.clone(),
+                    tmp_path,
+                    (45.0, extract_end),
+                    (mka_start, 100.0),
+                )
+            }
+        }
+    };
+
+    let mut track_specs = Vec::new();
+    for (meta_tr, src_tr) in &track_pairs {
+        let label = match meta_tr.kind.as_str() {
             "video" => "video",
             "audio" => "audio",
             _ => "sub",
         };
-        let mut name = format!("{stem}.{label}{}", tr.index);
-        if !tr.language.is_empty() && tr.language != "und" {
-            name += &format!(".{}", tr.language);
+        let mut name = format!("{stem}.{label}{}", meta_tr.index);
+        if !meta_tr.language.is_empty() && meta_tr.language != "und" {
+            name += &format!(".{}", meta_tr.language);
         }
-        if tr.forced {
+        if meta_tr.forced {
             name += ".forced";
         }
-        name += &format!(".{}", codec_ext(&tr.codec_id));
+        name += &format!(".{}", codec_ext(&src_tr.codec_id));
         let dest = files::unique_path(&out_dir.join(files::sanitize(&name)));
-        track_specs.push(format!("{}:{}", tr.id, dest.display()));
+        track_specs.push(format!("{}:{}", src_tr.id, dest.display()));
     }
 
     let mut attachment_specs = Vec::new();
@@ -642,16 +851,10 @@ fn extract_one(ctx: &JobCtx, t: &Tools, o: &ExtractOpts, index: usize, file: &Pa
     }
     fs::create_dir_all(&out_dir).map_err(|e| format!("Can't create {}: {e}", out_dir.display()))?;
 
-    let mut warnings = Vec::new();
     let mut count = 0;
-    let split = match (extract_any, mka_ids.is_empty()) {
-        (true, true) => 100.0,
-        (false, _) => 0.0,
-        (true, false) => 50.0,
-    };
     if extract_any {
         let mut a = Args::new();
-        a.add(file);
+        a.add(&extract_src);
         if !track_specs.is_empty() {
             a.add("tracks");
             for spec in &track_specs {
@@ -667,7 +870,7 @@ fn extract_one(ctx: &JobCtx, t: &Tools, o: &ExtractOpts, index: usize, file: &Pa
         if chapters {
             a.add("chapters").add(files::unique_path(&out_dir.join(format!("{stem}.chapters.xml"))));
         }
-        warnings.extend(run_tool(ctx, index, &t.mkvextract, &a.0, (0.0, split))?);
+        warnings.extend(run_tool(ctx, index, &t.mkvextract, &a.0, extract_range)?);
         count += track_specs.len() + attachment_specs.len() + chapters as usize;
     }
     if !mka_ids.is_empty() {
@@ -675,10 +878,11 @@ fn extract_one(ctx: &JobCtx, t: &Tools, o: &ExtractOpts, index: usize, file: &Pa
         let mut a = Args::new();
         a.add("-o").add(&dest);
         a.add("--no-video").add("--no-subtitles").add("--no-attachments");
-        a.add("--audio-tracks").add(join_ids(&mka_ids)).add(file);
-        warnings.extend(run_tool(ctx, index, &t.mkvmerge, &a.0, (split, 100.0))?);
+        a.add("--audio-tracks").add(join_ids(&mka_ids)).add(&mka_src);
+        warnings.extend(run_tool(ctx, index, &t.mkvmerge, &a.0, mka_range)?);
         count += 1;
     }
+    drop(temp_mkv);
     let msg = format!("{count} item(s) → {}", files::name_of(&out_dir));
     Ok(if warnings.is_empty() { Outcome::Done(msg) } else { Outcome::Warn(msg) })
 }
@@ -1177,4 +1381,136 @@ pub fn preset(ctx: &JobCtx, s: &Settings, list: &[PathBuf], opts: Value) -> Resu
         let fin = files::finalize(s, file, tmp.path(), &out)?;
         Ok(outcome(fin, &warnings))
     }))
+}
+
+#[cfg(test)]
+mod extract_tests {
+    use super::*;
+
+    fn sample_track(id: i64, kind: &str, index: usize, language: &str, codec_id: &str) -> Track {
+        Track {
+            id,
+            kind: kind.into(),
+            index,
+            selector: format!("{}{}", &kind[..1], index),
+            codec: String::new(),
+            codec_id: codec_id.into(),
+            language: language.into(),
+            name: String::new(),
+            default: false,
+            forced: false,
+            enabled: true,
+            dims: String::new(),
+            cropping: CropMargins::default(),
+            channels: 0,
+            sample_rate: 0,
+        }
+    }
+
+    fn sample_info(tracks: Vec<Track>, attachments: usize, chapters: usize) -> MkvInfo {
+        MkvInfo {
+            container: "MPEG transport stream".into(),
+            title: String::new(),
+            duration_ms: 1000,
+            tracks,
+            attachments: (0..attachments)
+                .map(|i| Attachment {
+                    id: i as i64 + 1,
+                    uid: format!("{}", i + 1),
+                    name: format!("font{i}.ttf"),
+                    mime: "font/ttf".into(),
+                    size: 10,
+                })
+                .collect(),
+            chapters,
+        }
+    }
+
+    #[test]
+    fn select_extract_items_filters_tracks_and_mka() {
+        let info = sample_info(
+            vec![
+                sample_track(256, "video", 1, "und", ""),
+                sample_track(257, "audio", 1, "eng", ""),
+                sample_track(258, "audio", 2, "ara", ""),
+                sample_track(259, "subtitles", 1, "ara", ""),
+            ],
+            1,
+            2,
+        );
+        let opts = ExtractOpts {
+            video: false,
+            audio: true,
+            subtitles: true,
+            attachments: true,
+            chapters: false,
+            langs: "ara".into(),
+            audio_as_mka: true,
+            ..ExtractOpts::default()
+        };
+        let sel = select_extract_items(&info, &opts);
+        assert_eq!(sel.raw_tracks.len(), 1);
+        assert_eq!(sel.raw_tracks[0].id, 259);
+        assert_eq!(sel.mka_ids, vec![258]);
+        assert!(sel.want_attachments);
+        assert!(!sel.want_chapters);
+        assert!(sel.extract_any());
+        assert!(!sel.is_empty());
+    }
+
+    #[test]
+    fn build_extract_remux_args_keeps_only_requested_streams() {
+        let raw = vec![sample_track(258, "audio", 2, "ara", "")];
+        let args: Vec<String> = build_extract_remux_args(
+            Path::new("movie.ts"),
+            Path::new("temp.mkv"),
+            &raw,
+            false,
+            false,
+        )
+        .into_iter()
+        .map(|s| s.to_string_lossy().into_owned())
+        .collect();
+        assert_eq!(
+            args,
+            vec![
+                "--ui-language",
+                "en",
+                "--gui-mode",
+                "-o",
+                "temp.mkv",
+                "--no-video",
+                "--audio-tracks",
+                "258",
+                "--no-subtitles",
+                "--no-attachments",
+                "--no-chapters",
+                "movie.ts",
+            ]
+        );
+    }
+
+    #[test]
+    fn pair_remuxed_tracks_preserves_original_index_and_remuxed_codec_id() {
+        let raw = vec![
+            sample_track(258, "audio", 2, "ara", ""),
+            sample_track(259, "subtitles", 1, "ara", ""),
+        ];
+        let temp_info = sample_info(
+            vec![
+                sample_track(0, "audio", 1, "ara", "A_AAC"),
+                sample_track(1, "subtitles", 1, "ara", "S_TEXT/UTF8"),
+            ],
+            0,
+            0,
+        );
+        let pairs = pair_remuxed_tracks(&raw, &temp_info);
+        assert_eq!(pairs.len(), 2);
+        assert_eq!(pairs[0].0.index, 2);
+        assert_eq!(pairs[0].1.id, 0);
+        assert_eq!(pairs[0].1.codec_id, "A_AAC");
+        assert_eq!(pairs[1].0.index, 1);
+        assert_eq!(pairs[1].1.id, 1);
+        assert_eq!(pairs[1].1.codec_id, "S_TEXT/UTF8");
+    }
 }

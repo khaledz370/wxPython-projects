@@ -951,8 +951,9 @@ export const TOOLS = [
   {
     id: 'extract', job: 'extract', group: 'Matroska', label: 'Extract', icon: 'extract', requires: 'mkvtoolnix',
     title: 'Extract Tracks', startLabel: 'Extract',
-    blurb: 'Pull audio, subtitles, video, attachments (fonts) and chapters out of MKV files into separate files, named by track and language.',
-    accept: EXT.matroska, acceptLabel: 'MKV · MKA · MKS · WebM',
+    blurb: 'Pull audio, subtitles, video, attachments (fonts) and chapters out of MKV or any video file (MP4, AVI, TS, MOV…) into separate files, named by track and language.',
+    accept: [...new Set([...EXT.video, ...EXT.matroska, 'wmv', 'asf', 'rm', 'rmvb', 'f4v', 'mxf', 'tp', 'trp'])],
+    acceptLabel: 'MKV · MP4 · AVI · TS · M2TS · MOV · WebM · WMV · MKA · MKS…',
     fields: [
       { type: 'heading', label: 'What to extract' },
       { type: 'check', key: 'audio', label: 'Audio tracks', default: true },
