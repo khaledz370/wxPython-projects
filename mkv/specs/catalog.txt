@@ -13,7 +13,7 @@
 [Module] mkv-batch/ui/js/app.js: Frontend master controller managing navigation, drag-and-drop, theme application, global event routing, and labeled sidebar/log switches.
 [Module] mkv-batch/ui/js/api.js: Frontend IPC bridge providing strongly typed Promise wrappers for Tauri invoke calls.
 [Module] mkv-batch/ui/js/page.js: Reusable ToolPage UI component combining options forms, action buttons, progress bars, and file queues.
-[Module] mkv-batch/ui/js/queue.js: Interactive file queue management component with extension filtering, labeled pill switches, multi-selection, and status tracking.
+[Module] mkv-batch/ui/js/queue.js: Interactive file queue management component with extension filtering, checkbox-based file selection, labeled pill switches for import options, and status tracking.
 [Module] mkv-batch/ui/js/settings.js: Global settings page renderer for paths, backup policies, parallelism, and theme with draft Save/Discard controls shown only for unsaved changes.
 [Module] mkv-batch/ui/js/tools.js: Tool catalog definitions, parameter descriptors, icon-toggle track editor, and crop panel.
 [Module] mkv-batch/ui/js/ui.js: DOM hyperscript helper, SVG icon catalog, labeled pill switch renderer, notification toasts, and modal confirmation dialogs.

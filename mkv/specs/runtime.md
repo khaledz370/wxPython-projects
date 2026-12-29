@@ -109,4 +109,4 @@ Status: Completed 100%
 Documentation ready in /specs
 - [2026-12-29] Updated local translation worker lifecycle, Load/Unload IPC controls, status reporting, and page-state persistence; existing processed-file counts remain unchanged.
 - [2026-12-29] Added default-off model auto-load preference, explicit settings Save/Discard, full-width settings tabs, and clickable failed queue messages that open the activity log.
-- [2026-12-29] Placed toggle icons before their labels and made the opaque Settings Save/Discard footer track unsaved draft changes, hiding when settings match saved values; existing processed-file counts remain unchanged.
+- [2026-12-29] Restored checkboxes for queue file selection while keeping labeled pill switches for settings/import preferences; Settings Save/Discard hides when its draft matches saved values. Existing processed-file counts remain unchanged.

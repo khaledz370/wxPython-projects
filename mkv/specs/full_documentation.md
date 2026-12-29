@@ -710,7 +710,7 @@ queue.js, ui.js, api.js.
 Interactive file queue table component with filtering and multi-selection.
 
 #### Summary
-Renders the list of queued files with status badges, progress bars, file size, and path. Implements extension filtering pills, icon toggle buttons for select-all and individual file selection, individual removal, and file selection hooks for detail inspection.
+Renders the list of queued files with status badges, progress bars, file size, and path. Implements extension filtering pills, native checkboxes for select-all and individual file selection, individual removal, and file selection hooks for detail inspection. Import preferences use labeled theme-colored pill switches.
 
 #### Technical Details
 ES6 class `FileQueue`. Implements progressive rendering of batch scan results. Supports shift-click range selection, search token filtering, and natural sorting.
@@ -754,7 +754,7 @@ Defines metadata and parameter schemas for all 9 application tools: Remux, Track
 ES6 module exporting `TOOLS`, `EXT`. The Translate panel reports model loading and loaded state and provides Load/Unload controls. Implements track editor, crop panel, and sidecar preview components.
 
 #### Business Logic
-Maps parameter names between frontend camelCase and backend snake_case. Enforces input validation (e.g. valid crop integers, non-negative numbers). Uses theme-colored pill switches with icons positioned to the left of their labels instead of checkbox controls for boolean preferences and selections. Failed queue messages open the activity log when clicked.
+Maps parameter names between frontend camelCase and backend snake_case. Enforces input validation (e.g. valid crop integers, non-negative numbers). Uses theme-colored pill switches with icons positioned to the left of their labels for boolean preferences; file-list selection stays checkbox-based. Failed queue messages open the activity log when clicked.
 
 #### Dependencies
 api.js, ui.js.

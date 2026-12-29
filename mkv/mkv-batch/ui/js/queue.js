@@ -156,7 +156,11 @@ export class Queue {
     this.btnSweep = tool('sweep', 'Clear done', 'Remove finished files from the list', () => this.clearFinished());
     this.btnClear = tool('x', 'Clear', 'Remove all files from the list', () => this.clear());
 
-    this.checkAll = toggleButton(false, 'check', (checked) => this.setAllChecked(checked), { title: 'Select all', ariaLabel: 'Select all files', className: 'q-select-toggle' });
+    this.checkAll = h('input', {
+      class: 'q-select', type: 'checkbox', title: 'Select all', 'aria-label': 'Select all files',
+      onchange: () => this.setAllChecked(this.checkAll.checked),
+      onclick: (event) => event.stopPropagation(),
+    });
     this.body = h('div', { class: 'q-body', tabindex: 0 });
     this.body.addEventListener('keydown', (e) => {
       if (e.key === 'Delete') { e.preventDefault(); this.removeSelected(); }
@@ -430,8 +434,11 @@ export class Queue {
   }
 
   rowEl(item, i) {
-    const check = toggleButton(item.checked, 'check', (checked) => { item.checked = checked; this.updateCount(); }, {
-      className: 'q-select-toggle', title: `Select ${item.name}`, ariaLabel: `Select ${item.name}`,
+    const check = h('input', {
+      class: 'q-select', type: 'checkbox', checked: item.checked,
+      title: `Select ${item.name}`, 'aria-label': `Select ${item.name}`,
+      onchange: () => { item.checked = check.checked; this.updateCount(); },
+      onclick: (event) => event.stopPropagation(),
     });
     const row = h('div', { class: `q-row st-row-${item.status}${i === this.focus ? ' focus' : ''}`, onclick: () => this.setFocus(i), ondblclick: () => api.reveal(item.path) },
       h('div', { class: 'q-check' }, check),
