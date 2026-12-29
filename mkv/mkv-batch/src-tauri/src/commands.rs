@@ -27,8 +27,17 @@ pub fn get_settings(state: State<'_, SettingsState>) -> Settings {
 }
 
 #[tauri::command]
-pub fn save_settings(state: State<'_, SettingsState>, settings: Settings) -> Result<(), String> {
-    state.set(settings)
+pub fn save_settings(
+    state: State<'_, SettingsState>,
+    translation: State<'_, translate::TranslationService>,
+    settings: Settings,
+) -> Result<(), String> {
+    let folder_changed = state.get().translation_folder != settings.translation_folder;
+    state.set(settings)?;
+    if folder_changed {
+        translation.unload();
+    }
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -179,19 +188,23 @@ pub fn start_job(
     let id = ctx.id.clone();
 
     std::thread::spawn(move || {
-        let run: JobFn = match kind.as_str() {
-            "remux" => mkv::remux,
-            "props" => mkv::props,
-            "extract" => mkv::extract,
-            "mux" => mkv::mux,
-            "crop" => mkv::crop,
-            "preset" => mkv::preset,
-            "translate" => translate::job,
-            "images" => images::convert,
-            "audio" => audio::job,
-            _ => unknown_job,
+        let result = if kind == "translate" {
+            translate::job(&ctx, &settings, options, app.state::<translate::TranslationService>().inner())
+        } else {
+            let run: JobFn = match kind.as_str() {
+                "remux" => mkv::remux,
+                "props" => mkv::props,
+                "extract" => mkv::extract,
+                "mux" => mkv::mux,
+                "crop" => mkv::crop,
+                "preset" => mkv::preset,
+                "images" => images::convert,
+                "audio" => audio::job,
+                _ => unknown_job,
+            };
+            run(&ctx, &settings, options)
         };
-        let summary = run(&ctx, &settings, options).unwrap_or_else(|e| {
+        let summary = result.unwrap_or_else(|e| {
             // a job-level problem (missing tool, bad options): nothing was touched
             ctx.log("error", &e);
             let failed = ctx.queue.close();
@@ -296,9 +309,44 @@ pub async fn crop_preview(
 }
 
 #[tauri::command]
-pub async fn translation_status(state: State<'_, SettingsState>) -> Result<model::Status, String> {
+pub async fn translation_status(
+    app: AppHandle,
+    state: State<'_, SettingsState>,
+) -> Result<TranslationStatus, String> {
     let folder = state.get().translation_folder;
-    blocking(move || model::status(&folder)).await
+    let model = blocking(move || model::status(&folder)).await?;
+    let loaded_device = app.state::<translate::TranslationService>().loaded_device();
+    Ok(TranslationStatus {
+        model,
+        loaded: loaded_device.is_some(),
+        loaded_device: loaded_device.unwrap_or_default(),
+        loading: app.state::<translate::TranslationService>().is_loading(),
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranslationStatus {
+    #[serde(flatten)]
+    model: model::Status,
+    loaded: bool,
+    loaded_device: String,
+    loading: bool,
+}
+
+#[tauri::command]
+pub async fn load_translation(app: AppHandle) -> Result<String, String> {
+    let folder = app.state::<SettingsState>().get().translation_folder;
+    blocking(move || app.state::<translate::TranslationService>().load(&folder)).await
+}
+
+#[tauri::command]
+pub async fn unload_translation(app: AppHandle) -> Result<(), String> {
+    blocking(move || {
+        app.state::<translate::TranslationService>().unload();
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]

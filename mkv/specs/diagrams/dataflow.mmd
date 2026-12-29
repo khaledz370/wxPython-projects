@@ -19,6 +19,9 @@ flowchart TD
         C1 --> C2["JobRegistry::create(&app, &kind)"]
         C2 --> C3["Spawn Background OS Thread"]
         C3 --> C4["Rayon ThreadPool\n(Bounded by parallel_files / threads)"]
+        C1 --> T1{"Translate job?"}
+        T1 -->|Yes| T2["App-managed TranslationService\nreuses loaded worker"]
+        T2 --> T3["Bundled Python + CTranslate2\nSMaLL-100 on CUDA or CPU"]
     end
 
     subgraph ExecutionPhase["4. Worker Execution Loop (per file)"]

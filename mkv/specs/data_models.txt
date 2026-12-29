@@ -6,6 +6,7 @@
 Root configuration entity persisted as JSON at %APPDATA%/MKVBatch/settings.json.
 - mkvtoolnix_dir (String): Custom directory containing MKVToolNix binaries (mkvmerge, mkvpropedit, mkvextract). Default: empty string.
 - ffmpeg_path (String): Custom path or directory for ffmpeg.exe. Default: empty string.
+- translation_folder (String): User-selected parent directory containing the downloaded SMaLL-100 model.
 - original_policy (OriginalPolicy): Action to take with original files after successful replacement.
 - backup_dir (String): Relative subfolder name or root directory name for backups. Default: 'mkv_old'.
 - backup_same_dir (bool): Ephemeral flag indicating whether backup folder should be created next to source file. Always persisted as false.
@@ -14,7 +15,7 @@ Root configuration entity persisted as JSON at %APPDATA%/MKVBatch/settings.json.
 - backup_icon (String): Windows shell icon style applied to the backup directory: 'none' or 'trash'. Default: 'trash'.
 - clear_after_finish (bool): Whether successfully processed files are automatically purged from the UI queue upon completion. Default: true.
 - theme (String): UI color scheme: 'dark' or 'light'. Default: 'dark'.
-- translate (TranslateSettings): Nested configuration for subtitle translation engines.
+- TranslationService (Tauri managed state): Owns the local translation worker for the lifetime of the app.
 
 ### OriginalPolicy (Enum)
 - Backup: Move original into a dedicated backup directory (either on drive root or sibling).
@@ -22,17 +23,23 @@ Root configuration entity persisted as JSON at %APPDATA%/MKVBatch/settings.json.
 - Recycle: Move original directly into the Windows OS Recycle Bin using shell API (trash-rs).
 - Keep: Leave the original file intact; new file must have distinct suffix or destination.
 
-### TranslateSettings (Struct)
-- provider (String): Translation backend: 'google' (Free Web endpoint), 'google_cloud' (Cloud Translation API v2), or 'openai' (OpenAI-compatible Chat API). Default: 'google'.
-- google_api_key (String): Google Cloud Translation API v2 key.
-- openai_base_url (String): Endpoint URL for OpenAI-compatible chat API (e.g. http://localhost:11434/v1). Default: 'http://localhost:11434/v1'.
-- openai_api_key (String): Bearer token / API key for OpenAI service.
-- openai_model (String): Target LLM model name (e.g. 'qwen2.5:7b', 'gpt-4o-mini').
-- temperature (f32): Generation randomness. Negative values omit temperature field. Default: 0.2.
-- batch_size (usize): Number of subtitle dialogue cues translated in a single API prompt (1-200). Default: 25.
-- parallel_requests (usize): Concurrently dispatched HTTP translation requests (1-8). Default: 1.
-- context_hint (String): System prompt domain hint (e.g., 'anime dialogue', 'medical lecture').
-- timeout_secs (u64): HTTP request timeout in seconds. Default: 180.
+### TranslationService (Struct)
+- operation (Mutex): Serializes model loading, unloading, and translation jobs.
+- worker (Mutex<Option<Worker>>): Holds the persistent local model worker when loaded.
+- loading (AtomicBool): Indicates that startup or a manual Load action is initializing the model.
+- Lifecycle: Attempts to load a ready model on app startup; remains loaded across jobs; unloads on request, model-folder change, or app exit.
+
+### Worker (Private Struct)
+- child (Arc<Mutex<Child>>): Long-lived bundled Python process running CTranslate2.
+- input (ChildStdin): JSON-lines translation requests.
+- output (BufReader<ChildStdout>): JSON-lines responses from the worker process.
+- device (String): Active inference device, 'cuda' or 'cpu'.
+
+### TranslationStatus (IPC Struct)
+- ready (bool): Model files are installed and validated on disk.
+- loaded (bool): Worker process has loaded the model into memory.
+- loading (bool): Worker is starting and loading the model.
+- loadedDevice (String): Active inference device when loaded.
 
 ---
 

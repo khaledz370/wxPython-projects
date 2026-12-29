@@ -6,7 +6,7 @@
 [Module] mkv-batch/src-tauri/src/mkv.rs: MKVToolNix CLI integration: mkvmerge identification/remuxing, mkvpropedit in-place edits, mkvextract, and sidecar merging.
 [Module] mkv-batch/src-tauri/src/process.rs: Subprocess runner with CREATE_NO_WINDOW flag and piped stdout/stderr streaming pumps.
 [Module] mkv-batch/src-tauri/src/subtitles.rs: Subtitle document parser and serializer supporting SRT, WebVTT, and ASS/SSA with charset auto-detection.
-[Module] mkv-batch/src-tauri/src/translate.rs: Multi-engine subtitle translation provider integrating Google Free, Google Cloud v2, and OpenAI-compatible LLMs.
+[Module] mkv-batch/src-tauri/src/translate.rs: Local SMaLL-100 subtitle translation service with an app-lifetime model worker.
 [Module] mkv-batch/src-tauri/src/images.rs: Pure Rust image converter and thumbnail generator supporting WebP, PNG, JPEG, ICO, and EXIF orientation.
 [Module] mkv-batch/src-tauri/src/audio.rs: FFmpeg audio transcoder and Lofty-powered embedded cover art manager without re-encoding.
 [Module] mkv-batch/src-tauri/src/langs.rs: Standardized language table linking BCP 47 codes, ISO 639-1, ISO 639-2/B, ISO 639-2/T, and English names.
@@ -14,15 +14,15 @@
 [Module] mkv-batch/ui/js/api.js: Frontend IPC bridge providing strongly typed Promise wrappers for Tauri invoke calls.
 [Module] mkv-batch/ui/js/page.js: Reusable ToolPage UI component combining options forms, action buttons, progress bars, and file queues.
 [Module] mkv-batch/ui/js/queue.js: Interactive file queue management component with extension filtering, multi-selection, and status tracking.
-[Module] mkv-batch/ui/js/settings.js: Global settings page renderer for paths, backup policies, parallelism, and translation engine defaults.
+[Module] mkv-batch/ui/js/settings.js: Global settings page renderer for paths, backup policies, parallelism, and theme.
 [Module] mkv-batch/ui/js/tools.js: Tool catalog definitions, parameter descriptors, interactive track editor, and crop panel.
 [Module] mkv-batch/ui/js/ui.js: DOM hyperscript helper, SVG icon catalog, notification toasts, and modal confirmation dialogs.
 [Module] mkv.pyw: Legacy monolithic wxPython application implementation providing batch MKV remuxing, cropping, audio conversion, and translation.
 [Module] mkv.py: Legacy GUI layout definition generated from wxFormBuilder v4.1 for wxPython.
 [Module] mkvCodes.py: Legacy GUI event bindings and controller logic generated from wxFormBuilder v3.10.
-[Struct] Settings: Root application configuration structure holding paths, policies, UI themes, and translation credentials.
+[Struct] Settings: Root application configuration structure holding paths, policies, UI theme, and local model folder.
 [Struct] SettingsState: Thread-safe Mutex wrapper around Settings loaded into Tauri state management.
-[Struct] TranslateSettings: Configuration options for subtitle translation engines including API keys, endpoints, and batch sizes.
+[Struct] TranslationService: App-managed worker state that loads the local model once and keeps it resident between jobs.
 [Enum] OriginalPolicy: Policy enumeration defining how source files are handled post-conversion: Backup, Folder, Recycle, or Keep.
 [Struct] JobRegistry: Thread-safe registry of active background jobs mapping unique job IDs to JobCtx instances.
 [Struct] JobCtx: Runtime execution context for a running job providing cancellation, pause/resume, and throttled event emissions.
@@ -43,10 +43,7 @@
 [Struct] SubDoc: In-memory subtitle document representation holding parsed cue blocks for SRT, WebVTT, or ASS/SSA.
 [Struct] Cue: Individual subtitle cue containing header timing, dialogue text, styling overrides, and formatting.
 [Enum] Format: Subtitle format enumeration supporting Srt, Vtt, and Ass.
-[Trait] Translator: Abstract trait defining limits() and translate() for multi-provider subtitle translation engines.
-[Struct] GoogleFree: Translator implementation querying Google Translate free public endpoint.
-[Struct] GoogleCloud: Translator implementation calling Google Cloud Translation API v2 via API key.
-[Struct] OpenAi: Translator implementation interfacing with OpenAI-compatible chat completion endpoints.
+[Struct] Worker: Child process and JSON-lines pipes for the loaded local translation model.
 [Struct] ImageOpts: Configuration options for image conversions, quality compression, resizing, and output formats.
 [Struct] AudioOpts: Configuration options for audio transcoding, bitrate, sample rate, and cover art actions.
 [Class] ToolPage: Frontend view component coordinating parameter inputs, queue display, and job execution for a specific tool.
@@ -67,8 +64,9 @@
 [Function] commands::pause_job: IPC command pausing or resuming job execution and suspending/resuming external processes via NT APIs.
 [Function] commands::image_thumb: IPC command generating base64 image thumbnail preview for a requested file.
 [Function] commands::audio_cover: IPC command extracting embedded album cover artwork from an audio file as base64.
-[Function] commands::translate_models: IPC command querying an OpenAI-compatible server for available LLM models.
-[Function] commands::translate_test: IPC command performing a test translation against configured translation settings.
+[Function] commands::translation_status: IPC command reporting model files and in-memory loaded/loading state.
+[Function] commands::load_translation: IPC command loading the configured model into memory.
+[Function] commands::unload_translation: IPC command unloading the model and releasing RAM/GPU memory.
 [Function] commands::reveal_path: IPC command highlighting a target file or directory in Windows File Explorer.
 [Function] commands::force_quit: IPC command terminating all running jobs immediately and exiting the application process.
 [Function] config::mkvtoolnix_exe: Resolves paths to mkvmerge, mkvpropedit, or mkvextract considering custom paths, registry, and PATH.
@@ -86,7 +84,7 @@
 [Function] mkv::preset: Runs batch MKVToolNix executions using user-supplied custom command line options or JSON option files.
 [Function] subtitles::detect_charset: Detects text encoding using BOM inspection and chardetng heuristic analysis.
 [Function] subtitles::parse: Parses text subtitle streams into structured Cue objects preserving styling and tags.
-[Function] translate::job: Orchestrates batch subtitle translation across files using configured translation engines.
+[Function] translate::job: Orchestrates batch subtitle translation using the persistent local worker.
 [Function] images::convert: Batch converts images between formats with optional resizing and quality tuning.
 [Function] audio::job: Transcodes audio files using FFmpeg and updates embedded ID3/Vorbis/MP4 cover art via Lofty.
 [Function] ui::h: Hyperscript utility creating DOM elements with attributes, event listeners, and children.

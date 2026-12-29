@@ -10,7 +10,7 @@ classDiagram
         +String backup_icon
         +bool clear_after_finish
         +String theme
-        +TranslateSettings translate
+        +String translation_folder
     }
 
     class OriginalPolicy {
@@ -22,17 +22,20 @@ classDiagram
         +moves_to_backup() bool
     }
 
-    class TranslateSettings {
-        +String provider
-        +String google_api_key
-        +String openai_base_url
-        +String openai_api_key
-        +String openai_model
-        +f32 temperature
-        +usize batch_size
-        +usize parallel_requests
-        +String context_hint
-        +u64 timeout_secs
+    class TranslationService {
+        -Mutex operation
+        -Mutex~Option~Worker~~ worker
+        -AtomicBool loading
+        +load(folder) Result~String, String~
+        +unload()
+        +loaded_device() Option~String~
+    }
+
+    class Worker {
+        -Arc~Mutex~Child~~ child
+        -ChildStdin input
+        -BufReader~ChildStdout~ output
+        -String device
     }
 
     class JobRegistry {
@@ -120,30 +123,6 @@ classDiagram
         +ext() &str
     }
 
-    class Translator {
-        <<interface>>
-        +limits() (usize, usize, usize)
-        +translate(texts, src, tgt) Result~Vec~String~, TrError~
-    }
-
-    class GoogleFree {
-        -Client http
-    }
-    class GoogleCloud {
-        -Client http
-        -String key
-    }
-    class OpenAi {
-        -Client http
-        -String base
-        -String key
-        -String model
-        -f32 temperature
-        -usize batch
-        -usize parallel
-        -String hint
-    }
-
     class ToolPage {
         +Object ctx
         +Object def
@@ -168,12 +147,9 @@ classDiagram
     }
 
     Settings *-- OriginalPolicy
-    Settings *-- TranslateSettings
+    TranslationService *-- Worker
     JobRegistry o-- JobCtx
     MkvInfo *-- Track
     SubDoc *-- Format
-    Translator <|.. GoogleFree
-    Translator <|.. GoogleCloud
-    Translator <|.. OpenAi
     ToolPage *-- FileQueue
     JobCtx ..> TempFile : creates

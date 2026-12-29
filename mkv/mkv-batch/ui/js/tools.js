@@ -714,6 +714,8 @@ function modelPanel(page) {
   const detail = h('div', { class: 'model-detail', hidden: true });
   const choose = h('button', { class: 'btn small', type: 'button', onclick: pick }, icon('folder'), 'Choose folder');
   const download = h('button', { class: 'btn primary small', type: 'button', hidden: true, onclick: install }, icon('download'));
+  const load = h('button', { class: 'btn primary small', type: 'button', hidden: true, onclick: loadModel }, icon('play'), 'Load model');
+  const unload = h('button', { class: 'btn small', type: 'button', hidden: true, onclick: unloadModel }, icon('stop'), 'Unload model');
   const pause = h('button', { class: 'btn small', type: 'button', hidden: true, onclick: async () => {
     pause.disabled = true;
     try { await api.cancelJob(job); }
@@ -722,6 +724,7 @@ function modelPanel(page) {
   let job = null;
   let timer;
   let installing = false;
+  let modelAction = '';
   let revision = 0;
 
   async function refresh() {
@@ -730,14 +733,17 @@ function modelPanel(page) {
     const info = await api.translationStatus();
     if (request !== revision) return;
     job = info.job;
-    const busy = !!job || installing;
+    const busy = !!job || installing || !!modelAction || info.loading;
     const partial = !!info.folder && info.bytes > 0 && !info.ready;
-    page.modelReady = info.ready;
+    page.modelReady = info.ready && info.loaded;
     path.textContent = info.folder;
     path.hidden = !info.folder;
     choose.lastChild.textContent = info.folder ? 'Change folder' : 'Choose folder';
     choose.disabled = busy;
     download.hidden = !info.folder || info.ready || busy;
+    load.hidden = !info.ready || info.loaded || busy;
+    unload.hidden = !info.loaded || busy;
+    load.disabled = unload.disabled = busy;
     const remaining = Math.max(0, info.size - (info.bytes || 0));
     download.replaceChildren(icon(remaining ? 'download' : 'check'), remaining
       ? `${partial ? 'Resume' : 'Download'} · ${fmtSize(remaining)}` : 'Verify model');
@@ -750,8 +756,12 @@ function modelPanel(page) {
     if (!busy) pause.disabled = false;
     if (!page.job) ctx.markRunning('translate', busy);
     status.className = info.ready ? 'field-note ok-text' : 'field-note';
-    status.textContent = busy ? (pause.disabled ? 'Pausing…' : info.phase || 'Preparing download…')
-      : info.ready ? `Ready offline · ${info.device === 'cuda' ? 'NVIDIA GPU' : 'CPU'}`
+    const deviceName = (device) => device === 'cuda' ? 'NVIDIA GPU' : 'CPU';
+    status.textContent = modelAction === 'load' || info.loading ? 'Loading model into memory…'
+      : modelAction === 'unload' ? 'Unloading model…'
+      : busy ? (pause.disabled ? 'Pausing…' : info.phase || 'Preparing download…')
+      : info.loaded ? `Loaded in memory · ${deviceName(info.loadedDevice)}`
+      : info.ready ? `Ready on disk · ${deviceName(info.device)} · not loaded`
       : !info.folder ? 'Choose where to store the model. You can change the folder later.'
       : partial ? 'Download paused. Your progress is saved.'
       : info.gpu ? 'Includes NVIDIA acceleration. The CPU takes over if the GPU is unavailable.'
@@ -792,9 +802,39 @@ function modelPanel(page) {
     if (error) fail(error);
   }
 
+  async function loadModel() {
+    if (modelAction || installing) return;
+    modelAction = 'load';
+    load.disabled = unload.disabled = choose.disabled = true;
+    status.textContent = 'Loading model into memory…';
+    let error;
+    try { await api.loadTranslation(); }
+    catch (e) { error = e; }
+    finally {
+      modelAction = '';
+      await refresh().catch(fail);
+      if (error) fail(error);
+    }
+  }
+
+  async function unloadModel() {
+    if (modelAction || installing) return;
+    modelAction = 'unload';
+    load.disabled = unload.disabled = choose.disabled = true;
+    status.textContent = 'Unloading model…';
+    let error;
+    try { await api.unloadTranslation(); }
+    catch (e) { error = e; }
+    finally {
+      modelAction = '';
+      await refresh().catch(fail);
+      if (error) fail(error);
+    }
+  }
+
   refresh().catch(fail);
   return sideCard('Local translation', h('strong', {}, 'SMaLL-100 · 100 languages'),
-    path, status, meter, detail, h('div', { class: 'model-actions' }, choose, download, pause));
+    path, status, meter, detail, h('div', { class: 'model-actions' }, choose, download, load, unload, pause));
 }
 
 // ---------------------------------------------------------------------------
@@ -978,7 +1018,7 @@ export const TOOLS = [
       { type: 'check', key: 'setDefault', icon: 'star', label: 'Make it the default subtitle', show: (v) => v.muxBack },
     ],
     side: modelPanel,
-    validate: (v, page) => !page.modelReady ? 'Choose a folder and download the local model first.' : null,
+    validate: (v, page) => !page.modelReady ? 'Download and load the local model first.' : null,
   },
   {
     id: 'images', job: 'images', group: 'Media', label: 'Images', icon: 'image', requires: null,

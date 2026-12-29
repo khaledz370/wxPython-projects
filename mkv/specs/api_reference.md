@@ -1,6 +1,6 @@
 # API Reference Specification: MKV Batch
 
-This document specifies all application programming interfaces within MKV Batch, including the 24 Tauri IPC backend commands, asynchronous event channels, and remote REST translation schemas.
+This document specifies the Tauri IPC backend commands and asynchronous event channels. Subtitle translation uses the local SMaLL-100 worker and does not call remote translation APIs.
 
 ---
 
@@ -195,59 +195,62 @@ Extracts embedded album cover art from an audio file without re-encoding.
   - `path` (`String`): Path to audio file.
 - **Returns**: `Option<String>` (base64 data URL string or `null` if none found).
 
-### 1.16 `translate_models`
-Queries an OpenAI-compatible endpoint (`/v1/models`) to retrieve available LLM model IDs.
+### 1.16 `translation_status`
+Returns model-file readiness and whether the local worker is currently loading or resident in memory.
 
-- **Parameters**:
-  - `settings` (`TranslateSettings`): Settings containing endpoint URL and optional API key.
-- **Returns**: `Vec<String>` (list of model names, e.g. `["qwen2.5:7b", "llama3.1:8b"]`).
+- **Parameters**: None
+- **Returns**: Model status fields including `ready`, `loaded`, `loading`, `loadedDevice`, `folder`, and download progress.
 
-### 1.17 `translate_test`
-Sends a sample translation query to verify endpoint connectivity, authentication, and output formatting.
+### 1.17 `load_translation`
+Loads the configured SMaLL-100 model into the app-managed worker, selecting CUDA when available and CPU otherwise. The worker stays loaded until unload or app exit.
 
-- **Parameters**:
-  - `settings` (`TranslateSettings`): Translation engine configuration.
-  - `target` (`String`): Target language code (e.g. `'de'`).
-- **Returns**: `String` (translated verification text).
+- **Parameters**: None
+- **Returns**: `String` (active device, `cuda` or `cpu`).
 
-### 1.18 `reveal_path`
+### 1.18 `unload_translation`
+Stops the worker process and releases model memory. Waits for an active translation job to finish.
+
+- **Parameters**: None
+- **Returns**: `void`
+
+### 1.19 `reveal_path`
 Opens Windows File Explorer and selects/highlights the specified file or directory.
 
 - **Parameters**:
   - `path` (`String`): File or folder path.
 - **Returns**: `void`
 
-### 1.19 `force_quit`
+### 1.20 `force_quit`
 Terminates all running child processes, cancels all active jobs, and exits the application process.
 
 - **Parameters**: None
 - **Returns**: `void`
 
-### 1.20 `minimize_to_tray`
+### 1.21 `minimize_to_tray`
 Hides the main window to the Windows notification tray area (system tray).
 
 - **Parameters**: None
 - **Returns**: `void`
 
-### 1.21 `minimize_window`
+### 1.22 `minimize_window`
 Minimizes the main window to the taskbar.
 
 - **Parameters**: None
 - **Returns**: `void`
 
-### 1.22 `toggle_maximize_window`
+### 1.23 `toggle_maximize_window`
 Toggles between maximized and unmaximized / restored window states.
 
 - **Parameters**: None
 - **Returns**: `boolean` (`true` if maximized, `false` if restored)
 
-### 1.23 `is_window_maximized`
+### 1.24 `is_window_maximized`
 Returns whether the application window is currently maximized.
 
 - **Parameters**: None
 - **Returns**: `boolean`
 
-### 1.24 `close_window`
+### 1.25 `close_window`
 Requests window closure, triggering job cancellation confirmation if jobs are actively running.
 
 - **Parameters**: None
@@ -306,47 +309,12 @@ Emitted when the user attempts to close the application window while jobs are ru
 
 ---
 
-## 3. Remote Translation Service APIs
+## 3. Local Translation Worker Protocol
 
-### 3.1 Google Free Web Translation API
-- **Endpoint**: `https://translate.googleapis.com/translate_a/single`
-- **Method**: `POST`
-- **Headers**:
-  - `User-Agent`: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) MKVBatch/2.0`
-  - `Content-Type`: `application/x-www-form-urlencoded`
-- **URL Parameters**:
-  - `client=gtx`, `sl={src}`, `tl={tgt}`, `dt=t`, `ie=UTF-8`, `oe=UTF-8`
-- **Payload**: `q={line1}\n{line2}\n...`
-- **Response**: Nested JSON array containing translated segments.
+The Rust app starts its bundled Python runtime with `translate_local.py`. The worker loads the configured SMaLL-100 model once, writes a ready message containing the selected device, then accepts newline-delimited JSON requests on stdin:
 
-### 3.2 Google Cloud Translation API v2
-- **Endpoint**: `https://translation.googleapis.com/language/translate/v2`
-- **Method**: `POST`
-- **Query Parameter**: `key={google_api_key}`
-- **JSON Body**:
-  ```json
-  {
-    "q": ["Line 1", "Line 2"],
-    "target": "es",
-    "source": "en",
-    "format": "text"
-  }
-  ```
+```json
+{"texts":["Hello"],"target":"ar"}
+```
 
-### 3.3 OpenAI-Compatible Chat Completion API
-- **Endpoint**: `{openai_base_url}/chat/completions`
-- **Method**: `POST`
-- **Headers**:
-  - `Authorization: Bearer {openai_api_key}` (omitted if key is empty)
-  - `Content-Type: application/json`
-- **JSON Body**:
-  ```json
-  {
-    "model": "qwen2.5:7b",
-    "temperature": 0.2,
-    "messages": [
-      { "role": "system", "content": "You are a professional subtitle translator..." },
-      { "role": "user", "content": "1: Hello\n2: Welcome" }
-    ]
-  }
-  ```
+It returns progress messages followed by a JSON object with translated `texts`. The process stays alive between jobs and exits when the user unloads the model or the app exits.

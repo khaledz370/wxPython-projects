@@ -13,7 +13,7 @@ graph TB
 
     subgraph TauriBridge["Tauri v2 IPC Core"]
         MAIN["main.rs\n(Window Lifecycle, Single Instance & Events)"]
-        COMMANDS["commands.rs\n(24 Tauri IPC Commands)"]
+        COMMANDS["commands.rs\n(Tauri IPC Commands)"]
     end
 
     subgraph BackendCore["Rust Engine Core (src-tauri/src)"]
@@ -29,7 +29,7 @@ graph TB
         AUDIO["audio.rs\n(FFmpeg Transcoding & Lofty Cover Management)"]
         IMAGES["images.rs\n(Image/WebP Crate Conversion & Thumbnails)"]
         SUBS["subtitles.rs\n(SRT, WebVTT, ASS/SSA Parser & Charset Detection)"]
-        TRANSLATE["translate.rs\n(Google Free, Google Cloud v2, OpenAI LLM)"]
+        TRANSLATE["translate.rs\n(Persistent local SMaLL-100 service)"]
     end
 
     subgraph ExternalTools["External Binaries & OS Subsystems"]
@@ -41,10 +41,10 @@ graph TB
         WIN_SHELL["Windows Shell / Recycle Bin\n(trash-rs / desktop.ini icon)"]
     end
 
-    subgraph RemoteServices["Remote Translation Endpoints"]
-        API_GOOGLE_FREE["Google Translate Web Endpoint"]
-        API_GOOGLE_CLOUD["Google Cloud Translation API v2"]
-        API_OPENAI_COMPAT["OpenAI-Compatible Chat API\n(Ollama, LM Studio, vLLM, OpenAI)"]
+    subgraph LocalModel["Bundled Offline Translation Runtime"]
+        PYTHON["Bundled Python Runtime"]
+        CT2["CTranslate2\nCUDA or CPU"]
+        SMALL100["SMaLL-100 model files"]
     end
 
     subgraph LegacyPython["Legacy wxPython Architecture (v1.x)"]
@@ -100,9 +100,9 @@ graph TB
     PROCESS --> FFMPEG
     JOBS --> WIN_NT
     FILES --> WIN_SHELL
-    TRANSLATE --> API_GOOGLE_FREE
-    TRANSLATE --> API_GOOGLE_CLOUD
-    TRANSLATE --> API_OPENAI_COMPAT
+    TRANSLATE --> PYTHON
+    PYTHON --> CT2
+    CT2 --> SMALL100
 
     %% Legacy references config
     CONFIG -.->|reads legacy config| LEGACY_PYW

@@ -18,7 +18,7 @@ The repository encapsulates two evolutionary generations of the software:
 - **Lofty (`lofty`)**: Audio metadata reading and writing engine that modifies audio tags and manages embedded picture frames (ID3v2, Vorbis Comments, MP4 tags) without re-encoding audio bitstreams.
 - **Image & WebP (`image`, `webp`)**: Pure Rust image decoding, color conversion, Lanczos3 resizing, format conversion (PNG, JPEG, WebP, BMP, TIFF, ICO, TGA, QOI), and Windows icon generation.
 - **Encoding & Charset (`chardetng`, `encoding_rs`)**: Mozilla-grade character encoding detection and conversion engine for legacy text subtitle tracks (detecting Windows-1252, Windows-1256, Shift-JIS, etc., and converting cleanly to UTF-8).
-- **HTTP & Networking (`reqwest`)**: Blocking HTTP client with native TLS support for querying Google Translation services and OpenAI-compatible inference servers.
+- **Local Inference (`CTranslate2`)**: Bundled Python runtime loads SMaLL-100 locally, using CUDA when available with CPU fallback. `reqwest` is used for explicit model download/setup only.
 - **Windows System APIs (`trash`, `fs4`, `ntdll`)**: Direct Windows integration for recycling files, locking file handles, and executing low-level process suspension via `NtSuspendProcess` and `NtResumeProcess`.
 
 ### Frontend & UI Architecture (WebView2)
@@ -67,8 +67,8 @@ MKV Batch employs a hybrid architecture structured into four distinct design pat
 +-----------------------------------------------------------------------+
         |                    |                      |
 +---------------+   +-------------------+   +---------------------------+
-| MKVToolNix    |   | FFmpeg Transcoder |   | Remote LLM / Google Cloud |
-| Subprocesses  |   | Subprocesses      |   | Translation Endpoints     |
+| MKVToolNix    |   | FFmpeg Transcoder |   | Bundled Python + CTranslate2 |
+| Subprocesses  |   | Subprocesses      |   | Persistent SMaLL-100 worker |
 +---------------+   +-------------------+   +---------------------------+
 ```
 
@@ -97,7 +97,7 @@ MKV Batch employs a hybrid architecture structured into four distinct design pat
 | **Audio Engine** | `src-tauri/src/audio.rs` | FFmpeg audio transcoding; Lofty-based cover art extraction and non-destructive embedding. |
 | **Image Engine** | `src-tauri/src/images.rs` | Multithreaded image format transcoding, Lanczos3 resizing, base64 thumbnail generation. |
 | **Subtitle Model** | `src-tauri/src/subtitles.rs` | Parser and serializer for SRT, WebVTT, and ASS/SSA; automatic encoding detection. |
-| **Translation Engine**| `src-tauri/src/translate.rs`| Integrates Google Translate (Free), Google Cloud Translation v2, and OpenAI chat completions. |
+| **Translation Engine**| `src-tauri/src/translate.rs`| Runs the local SMaLL-100 worker as an app-managed process, shared across translation jobs. |
 | **Language Registry** | `src-tauri/src/langs.rs` | Read-only matrix of 60+ language codes across BCP 47, ISO 639-1, ISO 639-2/B, and ISO 639-2/T. |
 
 ---
@@ -109,10 +109,9 @@ MKV Batch employs a hybrid architecture structured into four distinct design pat
 - **Recycle Bin Integration**: The application uses the `trash` crate to route replaced original media files to the Windows Recycle Bin, allowing users to recover files if necessary.
 - **Folder Desktop Styling**: When original files are moved to a backup folder, `files::apply_folder_icon` generates a localized `desktop.ini` and sets system directory attributes (`FILE_ATTRIBUTE_SYSTEM`) so Windows Explorer displays a custom trash icon.
 
-### Cloud & AI Translation Integration
-- **Google Free Web API**: Translates batches of subtitle cues via the public endpoint using single HTTP POST requests without authentication.
-- **Google Cloud Translation v2**: Enterprise translation with API key authentication.
-- **OpenAI-Compatible Local & Remote LLMs**: Interfaces with Ollama, LM Studio, vLLM, or OpenAI endpoints using JSON-formatted cue batch prompts, robust error retry, and exponential backoff.
+### Local Translation Model
+- **SMaLL-100** runs through the bundled local Python runtime and CTranslate2, using CUDA when available and CPU otherwise.
+- The app starts the worker when a ready model is configured, retains it in memory across translation jobs, and unloads it on request or app exit. The Translate page exposes loaded/loading status and Load/Unload controls.
 
 ---
 

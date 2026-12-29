@@ -1,4 +1,4 @@
-"""Offline JSON-lines worker. The Rust job owns this process and its lifetime."""
+"""Offline JSON-lines worker. The Rust app service keeps this process loaded."""
 import json
 import os
 import re

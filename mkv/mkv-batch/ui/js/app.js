@@ -38,6 +38,7 @@ const ctx = {
   show(id) {
     if (!ctx.pages[id]) id = 'remux';
     ctx.active = id;
+    try { localStorage.setItem('mkvbatch.activePage', id); } catch {}
     Object.entries(ctx.pages).forEach(([pid, p]) => { p.el.hidden = pid !== id; });
     document.querySelectorAll('.nav-item').forEach((n) => n.classList.toggle('active', n.dataset.id === id));
   },
@@ -257,7 +258,9 @@ async function init() {
   ctx.pages.settings = new SettingsPage(ctx);
   pagesRoot.append(ctx.pages.settings.el);
 
-  ctx.show('remux');
+  let activePage = 'remux';
+  try { activePage = localStorage.getItem('mkvbatch.activePage') || activePage; } catch {}
+  ctx.show(activePage);
 
   await listen('job', (e) => route(e.payload));
   setupDrop();

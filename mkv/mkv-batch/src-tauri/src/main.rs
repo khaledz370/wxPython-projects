@@ -73,6 +73,7 @@ fn main() {
         })
         .manage(config::SettingsState::load())
         .manage(jobs::JobRegistry::default())
+        .manage(translate::TranslationService::default())
         .invoke_handler(tauri::generate_handler![
             commands::get_settings,
             commands::save_settings,
@@ -92,6 +93,8 @@ fn main() {
             commands::audio_cover,
             commands::crop_preview,
             commands::translation_status,
+            commands::load_translation,
+            commands::unload_translation,
             commands::download_translation,
             commands::reveal_path,
             commands::minimize_to_tray,
@@ -112,9 +115,16 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("failed to start MKV Batch");
 
+    let startup = app.handle().clone();
+    std::thread::spawn(move || {
+        let folder = startup.state::<config::SettingsState>().get().translation_folder;
+        let _ = startup.state::<translate::TranslationService>().load(&folder);
+    });
+
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
             handle.state::<jobs::JobRegistry>().cancel_all();
+            handle.state::<translate::TranslationService>().unload();
         }
     });
 }

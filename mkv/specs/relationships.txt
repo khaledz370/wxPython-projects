@@ -1,5 +1,6 @@
 main | initializes | config
 main | initializes | jobs
+main | manages | translate::TranslationService
 main | registers | commands
 main | uses | tauri_plugin_single_instance
 main | monitors | jobs::JobRegistry
@@ -21,12 +22,13 @@ commands | dispatches | mkv::mux
 commands | dispatches | mkv::crop
 commands | dispatches | mkv::preset
 commands | dispatches | translate::job
+commands | loads | translate::TranslationService
+commands | unloads | translate::TranslationService
+commands | reports_status_of | translate::TranslationService
 commands | dispatches | images::convert
 commands | dispatches | audio::job
 commands | calls | images::thumbnail
 commands | calls | audio::cover_preview
-commands | calls | translate::list_models
-commands | calls | translate::test
 commands | reads | langs::LANGS
 config | reads_from_disk | %APPDATA%/MKVBatch/settings.json
 config | migrates_from | %APPDATA%/mkvBatch/config.json
@@ -61,10 +63,10 @@ subtitles | detects_encoding_with | chardetng::EncodingDetector
 subtitles | decodes_bytes_with | encoding_rs::Encoding
 translate | uses | subtitles::parse
 translate | uses | subtitles::to_bytes
-translate | calls_http_via | reqwest::blocking::Client
-translate | queries | Google Translate Free API
-translate | queries | Google Cloud Translation API v2
-translate | queries | OpenAI Chat Completion API
+translate | owns | local SMaLL-100 worker process
+translate | uses | bundled Python runtime and CTranslate2
+translate | keeps_model_loaded_between | translation jobs
+translate | releases_model_on | explicit unload or app exit
 translate | uses | langs::find
 translate | uses | files::TempFile
 images | decodes_with | image::ImageReader

@@ -15,7 +15,7 @@ MKV Batch provides native desktop integration for:
 - Automated sidecar subtitle and audio discovery and muxing
 - Video pixel cropping and aspect ratio modification
 - Custom CLI presets and JSON option files for MKVToolNix
-- AI-powered and cloud subtitle translation (Google Free, Google Cloud v2, OpenAI-compatible local/cloud LLMs)
+- Offline subtitle translation with the local SMaLL-100 model, using CUDA when available and CPU fallback
 - Pure Rust multithreaded image format conversion and Lanczos3 resizing
 - FFmpeg audio transcoding and non-destructive album art embedding/extraction via Lofty
 - Safe original file archiving policies (custom backup directories styled with custom folder icons, or Windows Recycle Bin integration)
@@ -25,9 +25,9 @@ MKV Batch provides native desktop integration for:
 ### 2.1 Multi-Layer Architecture
 MKV Batch v2 is organized into four distinct operational layers:
 1. **Frontend Presentation Layer (`ui/`)**: A component-based single-page application executed inside WebView2. The UI communicates with the backend exclusively via asynchronous IPC commands and listens to background telemetry events.
-2. **IPC Command Gateway (`src-tauri/src/commands.rs`)**: A strongly typed dispatch boundary exposing 19 asynchronous Tauri commands that deserialize frontend requests, offload long-running operations from the main async loop, and manage background threads.
+2. **IPC Command Gateway (`src-tauri/src/commands.rs`)**: A strongly typed Tauri command boundary that deserializes frontend requests, offloads long-running operations, and controls the persistent translation worker.
 3. **Core Orchestration Engine (`src-tauri/src/jobs.rs`, `files.rs`, `config.rs`, `process.rs`)**: Thread pool orchestration (Rayon), process lifecycle management (Windows NT native process freezing), temporary atomic file allocation, and settings persistence.
-4. **Domain Execution Engines (`src-tauri/src/mkv.rs`, `audio.rs`, `images.rs`, `subtitles.rs`, `translate.rs`, `langs.rs`)**: Adapters and domain models interfacing with external CLI binaries (`mkvmerge`, `mkvpropedit`, `mkvextract`, `ffmpeg`), image decoders/encoders, subtitle text parsers, and remote HTTP translation APIs.
+4. **Domain Execution Engines (`src-tauri/src/mkv.rs`, `audio.rs`, `images.rs`, `subtitles.rs`, `translate.rs`, `langs.rs`)**: Adapters and domain models interfacing with external CLI binaries (`mkvmerge`, `mkvpropedit`, `mkvextract`, `ffmpeg`), image decoders/encoders, subtitle text parsers, and the persistent local translation worker.
 
 ### 2.2 Safety Invariants & Reliability Guarantees
 - **Atomic File Swapping**: Work is written to temporary files named `<original>.mkvbatch-tmp.<random>`. Target files are never overwritten in-place during encoding. On job success, originals are moved according to user policy (`backup`, `folder`, `recycle`, or `keep`), and the temporary file is renamed to the final target name.
@@ -48,7 +48,7 @@ MKV Batch v2 is organized into four distinct operational layers:
 | **Audio** | `audio.rs` | Rust / FFmpeg / Lofty | Transcoding, non-destructive cover art tagging |
 | **Images** | `images.rs` | Rust / image / webp | Pure Rust image conversion, Lanczos3 resize, ICO |
 | **Subtitles** | `subtitles.rs` | Rust / chardetng | SRT/VTT/ASS parsing, Mozilla encoding detector |
-| **Translation**| `translate.rs` | Rust / reqwest | Google Free, Google Cloud v2, OpenAI-compatible LLM |
+| **Translation**| `translate.rs` | Rust / local Python runtime | Persistent SMaLL-100 worker, CUDA or CPU |
 | **Language DB**| `langs.rs` | Rust | Matrix of 60+ BCP 47 and ISO 639-1/2 language codes |
 | **UI Components**| `app.js`, `page.js`, `queue.js`, `tools.js`, `ui.js` | Vanilla JS / CSS | Navigation, ToolPage, FileQueue, TrackEditor |
 | **Build & Setup**| `build-installer.bat`, `.iss` | Batch / Inno Setup | Release compilation, installer packaging |
@@ -387,10 +387,10 @@ ffmpeg.exe, lofty, process.rs, files.rs, jobs.rs, images.rs.
 IPC command boundary connecting the WebView2 frontend to the Rust backend.
 
 #### Summary
-Contains all 19 `#[tauri::command]` functions invoked by `api.js`. Offloads blocking filesystem, HTTP, and CLI tasks to thread pools using `spawn_blocking`.
+Contains the `#[tauri::command]` functions invoked by `api.js`. Offloads blocking filesystem and CLI tasks to thread pools using `spawn_blocking`.
 
 #### Technical Details
-Tauri v2 IPC module. Implements commands: `get_settings`, `save_settings`, `tool_status`, `languages`, `pick_files`, `pick_folder`, `scan_paths`, `mkv_identify`, `mux_preview`, `preset_parse`, `start_job`, `cancel_job`, `pause_job`, `image_thumb`, `audio_cover`, `translate_models`, `translate_test`, `reveal_path`, `force_quit`. Utilizes `tauri::ipc::Channel` for streaming scan results.
+Tauri v2 IPC module. Includes `translation_status`, `load_translation`, and `unload_translation` for persistent local model lifecycle controls. Utilizes `tauri::ipc::Channel` for streaming scan results.
 
 #### Business Logic
 All blocking operations must use `blocking()` helper to prevent starving the Tokio async reactor. Validates non-empty file lists prior to spawning jobs.
@@ -409,7 +409,7 @@ Application configuration state, persistence manager, and tool discovery subsyst
 Loads and saves settings to `%APPDATA%/MKVBatch/settings.json`. Migrates legacy settings from `%APPDATA%/mkvBatch/config.json`. Discovers installations of `mkvmerge`, `mkvpropedit`, `mkvextract`, and `ffmpeg` across Program Files, registry paths, and system PATH.
 
 #### Technical Details
-Rust module defining `Settings`, `TranslateSettings`, `OriginalPolicy`, and `SettingsState` (wrapping `Mutex<Settings>`). Implements atomic write-then-rename for saving settings. Implements `mkvtoolnix_exe`, `ffmpeg_exe`, `which`, and `version_line`.
+Rust module defining `Settings`, `OriginalPolicy`, and `SettingsState` (wrapping `Mutex<Settings>`). Settings include the selected local model folder. Implements atomic write-then-rename for saving settings and tool discovery helpers.
 
 #### Business Logic
 Saves settings by writing to `.json.tmp` before renaming. Automatically imports legacy MKVToolNix directories if modern settings are uninitialized.
@@ -574,19 +574,19 @@ chardetng, encoding_rs.
 ### File: mkv-batch\src-tauri\src\translate.rs
 
 #### Purpose
-Multi-provider subtitle translation engine supporting Cloud APIs and LLMs.
+Offline subtitle translation using an app-managed local SMaLL-100 worker.
 
 #### Summary
-Translates subtitle text cues using Google Translate (Free web endpoint), Google Cloud Translation API v2, or any OpenAI-compatible chat completion API (Ollama, LM Studio, vLLM, OpenAI). Handles batching, exponential retry, and error recovery.
+Loads the configured model into a long-lived process, keeps it resident across translation jobs, and releases it when unloaded or when the app exits. The model chooses CUDA when available and falls back to CPU.
 
 #### Technical Details
-Rust module implementing `Translator` trait, `GoogleFree`, `GoogleCloud`, `OpenAi`, and `job`. Parses JSON responses, handles HTTP 429 rate limits, matches translated lines by number, and falls back to single-line translation on mismatch.
+`TranslationService` serializes load, unload, and translation operations. `Worker` owns the Python process and JSON-lines pipes. Each active job registers the child process for pause/cancel handling. The Translate page shows model loaded state and offers Load and Unload controls.
 
 #### Business Logic
-Translates in configurable batches (default 25 cues). If an LLM returns a mismatched line count, retries with smaller batches. Automatically cleans HTML error payloads to extract clean text messages.
+The service attempts to load a ready model at app startup. Changing the model folder unloads the current worker. A translation job reuses the loaded process across its files.
 
 #### Dependencies
-reqwest, subtitles.rs, files.rs, jobs.rs, langs.rs, config.rs.
+model.rs, subtitles.rs, files.rs, jobs.rs, langs.rs.
 
 ---
 
@@ -656,7 +656,7 @@ Frontend IPC bridge wrapper for Tauri backend commands and events.
 Exposes an asynchronous `api` object with typed wrapper functions calling `window.__TAURI__.core.invoke`. Wraps Tauri channels for streaming directory scan results.
 
 #### Technical Details
-ES6 module importing from `window.__TAURI__`. Implements wrappers: `settings`, `saveSettings`, `toolStatus`, `languages`, `pickFiles`, `pickFolder`, `scan`, `identify`, `muxPreview`, `presetParse`, `startJob`, `cancelJob`, `pauseJob`, `imageThumb`, `audioCover`, `models`, `testTranslate`, `reveal`, `forceQuit`.
+ES6 module importing from `window.__TAURI__`. Implements wrappers for settings, file/job operations, model status, local model Load/Unload, download, and window controls.
 
 #### Business Logic
 Provides a clean abstraction so UI components do not directly call Tauri globals.
@@ -675,7 +675,7 @@ Frontend application orchestrator, router, and event manager.
 Bootstraps the UI, initializes navigation sidebar, registers ToolPage instances for all 9 tools and SettingsPage, routes backend job events, manages the activity log drawer, handles window-wide file drag-and-drop, and applies theme changes.
 
 #### Technical Details
-ES6 module managing application context `ctx`. Binds keyboard shortcuts (Ctrl+O, Esc, F5). Listens to Tauri `job` and `confirm-close` events. Maintains circular memory buffer of 3,000 log lines with copy-to-clipboard functionality.
+ES6 module managing application context `ctx`. Binds keyboard shortcuts and stores the active page in localStorage so a WebView refresh restores the same page. Listens to Tauri job events and maintains a circular memory buffer of 3,000 log lines.
 
 #### Business Logic
 Queues early job events if they arrive before `start_job` returns the job ID. Shows confirmation modal when backend requests close confirmation.
@@ -729,13 +729,13 @@ ui.js, api.js.
 Global application settings view component.
 
 #### Summary
-Renders configuration options: MKVToolNix folder selection, FFmpeg path selection, tool status badges (installed version or missing warning), original file policies, backup directory configuration, concurrency slider, and theme selector.
+Renders configuration options: MKVToolNix and FFmpeg paths, original-file policy tabs, backup directory and compact backup-icon controls, concurrency, and theme.
 
 #### Technical Details
 ES6 class `SettingsPage`. Binds change handlers that update `ctx.settings` and persist to disk via `api.saveSettings()`.
 
 #### Business Logic
-Automatically re-runs tool discovery (`refreshTools()`) when binary paths are updated. Disables backup folder picking unless 'One folder...' policy is selected.
+Automatically re-runs tool discovery (`refreshTools()`) when binary paths are updated. Shows the backup folder picker only for the Specific folder policy.
 
 #### Dependencies
 api.js, ui.js.
@@ -751,7 +751,7 @@ Tool catalog definitions, parameter descriptors, and specialized UI panels.
 Defines metadata and parameter schemas for all 9 application tools: Remux, Tracks & Tags, Extract, Add Subtitles, Crop, Custom mkvmerge, Translate, Images, and Audio. Implements specialized components: interactive Track Editor, Crop calculator, Subtitle Sidecar preview, and AI Model picker.
 
 #### Technical Details
-ES6 module exporting `TOOLS`, `EXT`. Implements `trackEditor` (reading tracks via `mkv_identify` and modifying track names, languages, default/forced/enabled flags), `cropPanel`, and `sidecarPanel`.
+ES6 module exporting `TOOLS`, `EXT`. The Translate panel reports model loading and loaded state and provides Load/Unload controls. Implements track editor, crop panel, and sidecar preview components.
 
 #### Business Logic
 Maps parameter names between frontend camelCase and backend snake_case. Enforces input validation (e.g. valid crop integers, non-negative numbers).
@@ -943,7 +943,8 @@ When original files are archived to disk, MKV Batch brands the backup folder:
 For comprehensive data model definitions, refer to [specs/data_models.txt](specs/data_models.txt). The primary runtime structures include:
 - `Settings`: Root configuration object persisted at `%APPDATA%/MKVBatch/settings.json`.
 - `OriginalPolicy`: Enum controlling post-processing file disposition (`Backup`, `Folder`, `Recycle`, `Keep`).
-- `TranslateSettings`: Parameters for Google Translate, Google Cloud, and OpenAI-compatible LLMs.
+- `Settings.translation_folder`: User-selected parent folder containing the local SMaLL-100 model.
+- `TranslationService`: App-managed mutex-protected local worker with persistent loaded state.
 - `JobCtx`: Thread-safe context for executing and controlling batch operations.
 - `FileEntry`: Filesystem metadata for items displayed in the UI queue.
 - `MkvInfo` / `Track`: Container metadata parsed from `mkvmerge -J`.

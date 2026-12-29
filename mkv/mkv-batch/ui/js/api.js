@@ -31,6 +31,8 @@ export const api = {
   cropPreview: (path, timeMs, width, height) =>
     invoke('crop_preview', { path, timeMs, width, height }),
   translationStatus: () => invoke('translation_status'),
+  loadTranslation: () => invoke('load_translation'),
+  unloadTranslation: () => invoke('unload_translation'),
   downloadTranslation: () => invoke('download_translation'),
   reveal: (path) => invoke('reveal_path', { path }),
   minimizeToTray: () => invoke('minimize_to_tray'),
