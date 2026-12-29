@@ -882,7 +882,7 @@ export const TOOLS = [
       { type: 'heading', label: 'Tracks' },
       { type: 'check', key: 'makeDefault', icon: 'star', label: 'Make the first added subtitle the default', default: true },
       { type: 'check', key: 'removeExistingSubs', icon: 'refresh', label: 'Replace the existing subtitle tracks' },
-      { type: 'check', key: 'disposeSidecars', icon: 'folder', label: 'Move merged files away afterwards', hint: 'follows the original file setting in Settings' },
+      { type: 'check', key: 'disposeSidecars', icon: 'folder', label: 'Move merged files to backup afterwards', default: true, hint: 'follows the backup folder and location setting in Settings' },
     ],
     side: (page) => sidecarPanel(page),
     onFocus: (item, page) => page.sidecars.show(item),

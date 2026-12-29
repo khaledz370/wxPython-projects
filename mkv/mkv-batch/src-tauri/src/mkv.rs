@@ -997,7 +997,7 @@ impl Default for MuxOpts {
             default_lang: "und".into(),
             make_default: true,
             remove_existing_subs: false,
-            dispose_sidecars: false,
+            dispose_sidecars: true,
         }
     }
 }
@@ -1030,7 +1030,8 @@ fn mux_one(ctx: &JobCtx, s: &Settings, t: &Tools, o: &MuxOpts, index: usize, fil
     a.add(file);
 
     let mut first_sub = true;
-    for car in &sidecars {
+    let mut converted = Vec::new();
+    for (sidecar_index, car) in sidecars.iter().enumerate() {
         a.add("--language").add(format!("0:{}", car.lang));
         if !car.name.is_empty() {
             a.add("--track-name").add(format!("0:{}", car.name));
@@ -1043,17 +1044,31 @@ fn mux_one(ctx: &JobCtx, s: &Settings, t: &Tools, o: &MuxOpts, index: usize, fil
         }
         let is_default = car.kind == "subtitles" && o.make_default && first_sub;
         a.add("--default-track-flag").add(if is_default { "0:yes" } else { "0:no" });
+        let mut input = PathBuf::from(&car.path);
         if car.kind == "subtitles" {
             first_sub = false;
-            let ext = files::ext_of(Path::new(&car.path));
-            if TEXT_SUB_EXTS.contains(&ext.as_str()) {
-                let bytes = fs::read(&car.path).map_err(|e| format!("{}: {e}", car.file))?;
+            let ext = files::ext_of(&input);
+            if TEXT_SUB_EXTS.contains(&ext.as_str()) || ext == "sub" {
+                let bytes = fs::read(&input).map_err(|e| format!("{}: {e}", car.file))?;
+                if subtitles::is_microdvd(&bytes) {
+                    let data = subtitles::microdvd_to_srt(&bytes)
+                        .map_err(|e| format!("{}: {e}", car.file))?;
+                    let scratch = ctx.temp_dir().map_err(|e| format!("{}: {e}", car.file))?;
+                    let temp = TempFile::new(files::unique_path(
+                        &scratch.join(format!("microdvd-{index}-{sidecar_index}.srt")),
+                    ));
+                    fs::write(temp.path(), data).map_err(|e| format!("{}: {e}", car.file))?;
+                    input = temp.path().to_path_buf();
+                    converted.push(temp);
+                }
                 if let Some(charset) = subtitles::detect_charset(&bytes) {
-                    a.add("--sub-charset").add(format!("0:{charset}"));
+                    if converted.last().is_none_or(|temp| temp.path() != input) {
+                        a.add("--sub-charset").add(format!("0:{charset}"));
+                    }
                 }
             }
         }
-        a.add(&car.path);
+        a.add(&input);
     }
 
     files::check_space(&out, files::size_of(file))?;

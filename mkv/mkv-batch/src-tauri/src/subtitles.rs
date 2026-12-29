@@ -307,3 +307,92 @@ pub fn to_bytes(text: &str) -> Vec<u8> {
     out.extend_from_slice(text.as_bytes());
     out
 }
+
+/// Converts classic MicroDVD frame cues and the TIMEIN/TIMEOUT variant used by
+/// some subtitle downloads into UTF-8 SRT for MKVToolNix.
+pub fn microdvd_to_srt(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let text = decode(bytes);
+    let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
+    let stamp = |value: &str, fps: f64| -> Result<u64, String> {
+        let mut parts = value.trim().split(':');
+        let h: u64 = parts.next().ok_or("Invalid MicroDVD timestamp")?.parse().map_err(|_| "Invalid MicroDVD timestamp")?;
+        let m: u64 = parts.next().ok_or("Invalid MicroDVD timestamp")?.parse().map_err(|_| "Invalid MicroDVD timestamp")?;
+        let s: u64 = parts.next().ok_or("Invalid MicroDVD timestamp")?.parse().map_err(|_| "Invalid MicroDVD timestamp")?;
+        let f: u64 = parts.next().ok_or("Invalid MicroDVD timestamp")?.parse().map_err(|_| "Invalid MicroDVD timestamp")?;
+        if parts.next().is_some() || m >= 60 || s >= 60 || fps <= 0.0 || f as f64 >= fps.ceil() {
+            return Err("Invalid MicroDVD timestamp or frame rate".into());
+        }
+        Ok((((h * 60 + m) * 60 + s) * 1000) + (f as f64 * 1000.0 / fps).round() as u64)
+    };
+    let mut cues = Vec::<(u64, u64, String)>::new();
+    if lines.iter().any(|line| line.trim_start().starts_with("TIMEIN:")) {
+        let mut fps = 25.0;
+        let mut i = 0;
+        while i < lines.len() {
+            let line = lines[i].trim();
+            if line.is_empty() { i += 1; continue; }
+            if let Ok(value) = line.parse::<f64>() {
+                if (10.0..=120.0).contains(&value) { fps = value; }
+                i += 1;
+                continue;
+            }
+            if let Some(rest) = line.strip_prefix("TIMEIN:") {
+                let Some((start, tail)) = rest.trim().split_once("DURATION:") else { i += 1; continue };
+                let Some((_, end)) = tail.trim().split_once("TIMEOUT:") else { i += 1; continue };
+                // Some downloads put the frame rate on the line immediately
+                // after the first TIMEIN record (before the cue text).
+                if let Some(rate) = lines.get(i + 1).and_then(|line| line.trim().parse::<f64>().ok()) {
+                    if (10.0..=120.0).contains(&rate) {
+                        fps = rate;
+                        i += 1;
+                    }
+                }
+                let start = stamp(start, fps)?;
+                let end = stamp(end, fps)?;
+                i += 1;
+                let mut body = Vec::new();
+                while i < lines.len() && !lines[i].trim().is_empty() && !lines[i].trim_start().starts_with("TIMEIN:") {
+                    body.push(lines[i].trim());
+                    i += 1;
+                }
+                if end > start && !body.is_empty() {
+                    cues.push((start, end, body.join("\n")));
+                }
+            } else { i += 1; }
+        }
+    } else {
+        let mut fps = 25.0;
+        let mut saw_cue = false;
+        for line in lines {
+            let Some(rest) = line.strip_prefix('{') else { continue };
+            let Some((start, rest)) = rest.split_once("}{") else { continue };
+            let Some((end, body)) = rest.split_once('}') else { continue };
+            if let (Ok(start), Ok(end)) = (start.parse::<u64>(), end.parse::<u64>()) {
+                if !saw_cue && start == 1 && end == 1 {
+                    if let Ok(value) = body.trim().parse::<f64>() {
+                        if (10.0..=120.0).contains(&value) { fps = value; continue; }
+                    }
+                }
+                saw_cue = true;
+                let start = (start as f64 * 1000.0 / fps).round() as u64;
+                let end = (end as f64 * 1000.0 / fps).round() as u64;
+                if end > start { cues.push((start, end, body.replace('|', "\n"))); }
+            }
+        }
+    }
+    if cues.is_empty() {
+        return Err("No valid MicroDVD subtitle cues were found".into());
+    }
+    let mut srt = String::new();
+    for (index, (start, end, body)) in cues.iter().enumerate() {
+        let time = |ms: u64| format!("{:02}:{:02}:{:02},{:03}", ms / 3_600_000, ms / 60_000 % 60, ms / 1_000 % 60, ms % 1_000);
+        srt.push_str(&format!("{}\r\n{} --> {}\r\n{}\r\n\r\n", index + 1, time(*start), time(*end), body));
+    }
+    Ok(to_bytes(&srt))
+}
+
+pub fn is_microdvd(bytes: &[u8]) -> bool {
+    let text = decode(bytes);
+    let first = text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("");
+    first.starts_with("TIMEIN:") || (first.starts_with('{') && first.contains("}{") && first.contains('}'))
+}
