@@ -1,6 +1,6 @@
 // File queue: the list of files a tool will process, with per-file status and progress.
 import { api } from './api.js';
-import { h, icon, fmtSize, toast } from './ui.js';
+import { h, icon, fmtSize, toast, toggleButton } from './ui.js';
 import { EXT } from './tools.js';
 
 const STATUS_LABEL = {
@@ -88,14 +88,14 @@ export class Queue {
   build(acceptLabel) {
     this.btnAdd = h('button', { class: 'btn small', type: 'button', onclick: () => this.browseFiles() }, icon('plus'), 'Add files');
     this.btnFolder = h('button', { class: 'btn small', type: 'button', onclick: () => this.browseFolder() }, icon('folder'), 'Add folder');
-    const rec = h('input', { type: 'checkbox', class: 'toggle', checked: true, onchange: () => { this.recursive = rec.checked; } });
-    const excludeMkv = h('input', { type: 'checkbox', class: 'toggle', checked: true, onchange: () => { this.excludeMkv = excludeMkv.checked; } });
+    const rec = toggleButton(true, 'folders', (checked) => { this.recursive = checked; }, { title: 'Include subfolders', ariaLabel: 'Include subfolders' });
+    const excludeMkv = toggleButton(true, 'exclude', (checked) => { this.excludeMkv = checked; }, { title: 'Skip MKV files when adding a folder', ariaLabel: 'Exclude MKV files' });
     const excludeMkvLabel = this.excludeMkvOption
-      ? h('label', { class: 'check small exclude-mkv', title: 'Skip MKV files when adding a folder' }, excludeMkv, icon('exclude'), h('span', {}, 'exclude MKV'))
+      ? h('div', { class: 'check small exclude-mkv', title: 'Skip MKV files when adding a folder' }, excludeMkv, h('span', {}, 'exclude MKV'))
       : null;
-    const excludeVideo = h('input', { type: 'checkbox', class: 'toggle', checked: true, onchange: () => { this.excludeVideo = excludeVideo.checked; } });
+    const excludeVideo = toggleButton(true, 'exclude', (checked) => { this.excludeVideo = checked; }, { title: 'Exclude video files when importing', ariaLabel: 'Exclude video files' });
     const excludeVideoLabel = this.excludeVideoOption
-      ? h('label', { class: 'check small exclude-video', title: 'Exclude video files when importing' }, excludeVideo, icon('exclude'), h('span', {}, 'exclude videos'))
+      ? h('div', { class: 'check small exclude-video', title: 'Exclude video files when importing' }, excludeVideo, h('span', {}, 'exclude videos'))
       : null;
 
     this.filterDot = h('span', { class: 'filter-dot', hidden: true });
@@ -156,7 +156,7 @@ export class Queue {
     this.btnSweep = tool('sweep', 'Clear done', 'Remove finished files from the list', () => this.clearFinished());
     this.btnClear = tool('x', 'Clear', 'Remove all files from the list', () => this.clear());
 
-    this.checkAll = h('input', { type: 'checkbox', title: 'Select all', onchange: () => this.setAllChecked(this.checkAll.checked) });
+    this.checkAll = toggleButton(false, 'check', (checked) => this.setAllChecked(checked), { title: 'Select all', ariaLabel: 'Select all files', className: 'q-select-toggle' });
     this.body = h('div', { class: 'q-body', tabindex: 0 });
     this.body.addEventListener('keydown', (e) => {
       if (e.key === 'Delete') { e.preventDefault(); this.removeSelected(); }
@@ -181,7 +181,7 @@ export class Queue {
 
     return h('div', { class: 'card queue' },
       h('div', { class: 'q-toolbar' }, this.btnAdd, this.btnFolder,
-        h('label', { class: 'check small subfolders', title: 'Include files in subfolders when adding a folder' }, rec, icon('folders'), h('span', {}, 'subfolders')),
+        h('div', { class: 'check small subfolders', title: 'Include files in subfolders when adding a folder' }, rec, h('span', {}, 'subfolders')),
         excludeMkvLabel,
         excludeVideoLabel,
         this.btnFilter,
@@ -430,10 +430,11 @@ export class Queue {
   }
 
   rowEl(item, i) {
-    const check = h('input', { type: 'checkbox', checked: item.checked, onchange: () => { item.checked = check.checked; this.updateCount(); } });
-    check.addEventListener('click', (e) => e.stopPropagation());
+    const check = toggleButton(item.checked, 'check', (checked) => { item.checked = checked; this.updateCount(); }, {
+      className: 'q-select-toggle', title: `Select ${item.name}`, ariaLabel: `Select ${item.name}`,
+    });
     const row = h('div', { class: `q-row st-row-${item.status}${i === this.focus ? ' focus' : ''}`, onclick: () => this.setFocus(i), ondblclick: () => api.reveal(item.path) },
-      h('label', { class: 'q-check' }, check),
+      h('div', { class: 'q-check' }, check),
       h('div', { class: 'q-name' }, h('div', { class: 'q-file', title: item.path }, item.name), h('div', { class: 'q-dir', title: item.dir }, item.dir)),
       h('div', { class: 'q-size' }, fmtSize(item.size)),
       h('div', { class: 'q-status' }),

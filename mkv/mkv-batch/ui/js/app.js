@@ -1,6 +1,6 @@
 // App bootstrap: navigation, job event routing, drag & drop, activity log, theme.
 import { api, listen, appWindow } from './api.js';
-import { h, icon, setIcon, toast, hydrateIcons } from './ui.js';
+import { h, icon, setIcon, toast, hydrateIcons, toggleButton } from './ui.js';
 import { TOOLS } from './tools.js';
 import { ToolPage } from './page.js';
 import { SettingsPage } from './settings.js';
@@ -90,10 +90,11 @@ function setupLog() {
   log.panel = document.getElementById('logPanel');
   log.body = document.getElementById('logBody');
   log.badge = document.getElementById('logBadge');
-  const showCmd = document.getElementById('logShowCmd');
-  const applyCmd = () => log.body.classList.toggle('hide-cmd', !showCmd.checked);
-  showCmd.onchange = applyCmd;
-  applyCmd();
+  const showCmd = toggleButton(false, 'preset', (checked) => log.body.classList.toggle('hide-cmd', !checked), {
+    ariaLabel: 'Show commands in activity log',
+  });
+  document.getElementById('logShowCmd').replaceChildren(showCmd, h('span', {}, 'show commands'));
+  log.body.classList.add('hide-cmd');
   const toggle = (open = log.panel.hidden) => {
     log.panel.hidden = !open;
     if (open) { log.errors = 0; log.badge.hidden = true; log.body.scrollTop = log.body.scrollHeight; }
@@ -117,31 +118,21 @@ function buildNav() {
     TOOLS.filter((t) => t.group === g).forEach((t) => nav.append(navItem(t.id, t.label, t.icon)));
   }
   nav.append(h('div', { class: 'nav-spacer' }), navItem('settings', 'Settings', 'settings'));
-  const sameDir = h('input', {
-    type: 'checkbox',
-    class: 'toggle',
-    checked: !!ctx.settings.backupSameDir,
-    onchange: async () => {
-      ctx.settings.backupSameDir = sameDir.checked;
+  const sameDir = toggleButton(!!ctx.settings.backupSameDir, 'folder', async (checked) => {
+      ctx.settings.backupSameDir = checked;
       await ctx.saveSettings();
-    },
-  });
+    }, { ariaLabel: 'Backup in same directory', title: 'Backup in same directory' });
   document.getElementById('backupLocationControl').replaceChildren(
-    h('label', { class: 'check small', title: 'Override the backup location in Settings for this session. Originals set to stay in place are unaffected.' },
-      sameDir, icon('folder'), h('span', {}, 'backup in same directory')),
+    h('div', { class: 'check small', title: 'Override the backup location in Settings for this session. Originals set to stay in place are unaffected.' },
+      sameDir, h('span', {}, 'backup in same directory')),
   );
-  const clearAfter = h('input', {
-    type: 'checkbox',
-    class: 'toggle',
-    checked: ctx.settings.clearAfterFinish !== false,
-    onchange: async () => {
-      ctx.settings.clearAfterFinish = clearAfter.checked;
+  const clearAfter = toggleButton(ctx.settings.clearAfterFinish !== false, 'sweep', async (checked) => {
+      ctx.settings.clearAfterFinish = checked;
       await ctx.saveSettings();
-    },
-  });
+    }, { ariaLabel: 'Clear after finish', title: 'Clear after finish' });
   document.getElementById('clearAfterControl').replaceChildren(
-    h('label', { class: 'check small', title: 'Remove successfully processed files from the list when a job ends (failed files stay)' },
-      clearAfter, icon('sweep'), h('span', {}, 'clear after finish')),
+    h('div', { class: 'check small', title: 'Remove successfully processed files from the list when a job ends (failed files stay)' },
+      clearAfter, h('span', {}, 'clear after finish')),
   );
 }
 

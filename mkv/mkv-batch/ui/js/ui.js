@@ -74,6 +74,38 @@ export function icon(name, cls = 'ico') {
   return span;
 }
 
+export function toggleButton(checked, glyph, onChange = () => {}, options = {}) {
+  let value = !!checked;
+  let mixed = false;
+  const button = h('button', {
+    type: 'button',
+    class: `toggle-btn${options.className ? ` ${options.className}` : ''}`,
+    title: options.title || options.ariaLabel || '',
+    'aria-label': options.ariaLabel || options.title || '',
+    'aria-pressed': String(value),
+    disabled: !!options.disabled,
+    onclick: (event) => {
+      event.stopPropagation();
+      if (button.disabled) return;
+      value = !value;
+      mixed = false;
+      paint();
+      onChange(value, event);
+    },
+  }, icon(glyph || 'check'));
+  const paint = () => {
+    button.classList.toggle('on', value);
+    button.classList.toggle('mixed', mixed);
+    button.setAttribute('aria-pressed', mixed ? 'mixed' : String(value));
+  };
+  button.setChecked = (next) => { value = !!next; mixed = false; paint(); };
+  button.setMixed = (next) => { mixed = !!next; paint(); };
+  Object.defineProperty(button, 'checked', { get: () => value, set: button.setChecked });
+  Object.defineProperty(button, 'indeterminate', { get: () => mixed, set: button.setMixed });
+  paint();
+  return button;
+}
+
 export function setIcon(el, name) {
   const target = el.matches?.('svg') ? el : el.querySelector('svg');
   if (target) {
@@ -135,8 +167,10 @@ export function renderFields(root, fields, values, onChange, ctx = {}) {
       case 'note':
         return h('p', { class: 'field-note' }, f.text);
       case 'check': {
-        const input = h('input', { type: 'checkbox', checked: !!values[f.key], onchange: () => set(f.key, input.checked) });
-        return h('div', { class: 'field' }, h('label', { class: 'check' }, input, icon(f.icon || 'check'), h('span', {}, f.label, hint)));
+        const toggle = toggleButton(values[f.key], f.icon || 'check', (value) => set(f.key, value), {
+          className: 'field-toggle', title: f.label, ariaLabel: f.label,
+        });
+        return h('div', { class: 'field' }, h('div', { class: 'check' }, toggle, h('span', {}, f.label, hint)));
       }
       case 'select': {
         control = h('select', { onchange: () => set(f.key, control.value) },

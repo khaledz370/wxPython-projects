@@ -672,7 +672,7 @@ window.__TAURI__.core, window.__TAURI__.event.
 Frontend application orchestrator, router, and event manager.
 
 #### Summary
-Bootstraps the UI, initializes navigation sidebar, registers ToolPage instances for all 9 tools and SettingsPage, routes backend job events, manages the activity log drawer, handles window-wide file drag-and-drop, and applies theme changes.
+Bootstraps the UI, initializes navigation sidebar, registers ToolPage instances for all 9 tools and SettingsPage, routes backend job events, manages the activity log drawer with an icon toggle for command visibility, handles window-wide file drag-and-drop, and applies theme changes.
 
 #### Technical Details
 ES6 module managing application context `ctx`. Binds keyboard shortcuts and stores the active page in localStorage so a WebView refresh restores the same page. Listens to Tauri job events and maintains a circular memory buffer of 3,000 log lines.
@@ -710,7 +710,7 @@ queue.js, ui.js, api.js.
 Interactive file queue table component with filtering and multi-selection.
 
 #### Summary
-Renders the list of queued files with status badges, progress bars, file size, and path. Implements extension filtering pills, select-all checkboxes, individual removal, and file selection hooks for detail inspection.
+Renders the list of queued files with status badges, progress bars, file size, and path. Implements extension filtering pills, icon toggle buttons for select-all and individual file selection, individual removal, and file selection hooks for detail inspection.
 
 #### Technical Details
 ES6 class `FileQueue`. Implements progressive rendering of batch scan results. Supports shift-click range selection, search token filtering, and natural sorting.
@@ -729,10 +729,10 @@ ui.js, api.js.
 Global application settings view component.
 
 #### Summary
-Renders configuration options: MKVToolNix and FFmpeg paths, full-width original-file, backup-icon, and theme tabs, backup directory, startup model loading toggle, and concurrency. Changes remain in a draft until Save or Discard.
+Renders configuration options: MKVToolNix and FFmpeg paths, full-width original-file, backup-icon, and theme tabs, backup directory, startup model loading toggle, and concurrency. Changes remain in a draft until Save or Discard; those actions stay pinned at the bottom of the settings scroll area.
 
 #### Technical Details
-ES6 class `SettingsPage`. Binds change handlers that update `ctx.settings` and persist to disk via `api.saveSettings()`.
+ES6 class `SettingsPage`. Tracks changed values in a draft, persists them through `api.saveSettings()` only when Save is clicked, and restores persisted values when Discard is clicked.
 
 #### Business Logic
 Automatically re-runs tool discovery (`refreshTools()`) when binary paths are updated. Shows the backup folder picker only for the Specific folder policy.
@@ -754,7 +754,7 @@ Defines metadata and parameter schemas for all 9 application tools: Remux, Track
 ES6 module exporting `TOOLS`, `EXT`. The Translate panel reports model loading and loaded state and provides Load/Unload controls. Implements track editor, crop panel, and sidecar preview components.
 
 #### Business Logic
-Maps parameter names between frontend camelCase and backend snake_case. Enforces input validation (e.g. valid crop integers, non-negative numbers). Failed queue messages open the activity log when clicked.
+Maps parameter names between frontend camelCase and backend snake_case. Enforces input validation (e.g. valid crop integers, non-negative numbers). Uses icon toggle buttons instead of checkbox controls for boolean preferences and selections. Failed queue messages open the activity log when clicked.
 
 #### Dependencies
 api.js, ui.js.

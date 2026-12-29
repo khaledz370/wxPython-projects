@@ -1,7 +1,7 @@
 // Tool definitions. Each tool = a page. To add an option: add a field here and the
 // matching field in the Rust options struct (same name, camelCase ↔ snake_case).
 import { api } from './api.js';
-import { h, icon, toast, debounce, fmtSize, fmtTime } from './ui.js';
+import { h, icon, toggleButton, toast, debounce, fmtSize, fmtTime } from './ui.js';
 
 export const EXT = {
   video: ['mkv', 'mp4', 'm4v', 'mov', 'avi', 'ts', 'm2ts', 'mts', 'webm', 'flv', 'ogm', 'ogv', 'mpg', 'mpeg', 'vob', '3gp', 'divx', 'mk3d'],
@@ -68,8 +68,10 @@ function trackEditor(page) {
       const name = h('input', { type: 'text', class: cls('name'), value: val('name'), placeholder: '(no name)', spellcheck: false,
         onchange: () => edit(t.selector, 'name', name.value, t.name) });
       const flag = (k) => {
-        const c = h('input', { type: 'checkbox', checked: !!val(k), onchange: () => edit(t.selector, k, c.checked, t[k]) });
-        return h('label', { class: `te-flag ${cls(k)}` }, c);
+        const c = toggleButton(!!val(k), 'check', (checked) => edit(t.selector, k, checked, t[k]), {
+          ariaLabel: `${t.selector} ${k}`,
+        });
+        return h('div', { class: `te-flag ${cls(k)}` }, c);
       };
       const detail = t.dims || (t.channels ? `${t.channels} ch` : '');
       return h('tr', {},
@@ -217,14 +219,8 @@ function cropPanel(page) {
   });
   const time = h('span', { class: 'muted' }, '0:00 / 0:00');
   const editorTime = h('span', { class: 'muted' }, '0:00 / 0:00');
-  const hideToggle = h('input', {
-    type: 'checkbox',
-    class: 'toggle',
-    checked: false,
-    disabled: true,
-    onchange: () => paint(),
-  });
-  const hideControl = h('label', { class: 'check small crop-hide-control' }, hideToggle, icon('hide'), h('span', {}, 'Hide cropped area'));
+  const hideToggle = toggleButton(false, 'hide', () => paint(), { disabled: true, ariaLabel: 'Hide cropped area' });
+  const hideControl = h('div', { class: 'check small crop-hide-control' }, hideToggle, h('span', {}, 'Hide cropped area'));
   const meta = h('div', { class: 'preview-meta' });
   const editorMeta = h('div', { class: 'crop-editor-output preview-meta' });
   const editorInputs = {};
@@ -246,14 +242,9 @@ function cropPanel(page) {
     ['syncLeftRight', 'Synchronize Left / Right'],
     ['syncTopBottom', 'Synchronize Top / Bottom'],
   ].map(([key, label]) => {
-    const input = h('input', {
-      type: 'checkbox',
-      class: 'toggle',
-      checked: !!page.values[key],
-      'aria-label': label,
-    });
+    const input = toggleButton(!!page.values[key], 'link', (checked) => applyEditorValue(key, checked), { ariaLabel: label });
     editorSyncToggles[key] = input;
-    return h('label', { class: 'check small crop-editor-sync' }, input, icon('link'), h('span', {}, label));
+    return h('div', { class: 'check small crop-editor-sync' }, input, h('span', {}, label));
   });
   const editorNote = h('p', { class: 'crop-editor-note field-note', hidden: true }, 'Choose Set crop in the main panel to adjust crop values.');
   const closeButton = h('button', {
@@ -519,9 +510,6 @@ function cropPanel(page) {
   Object.entries(editorInputs).forEach(([side, input]) => {
     input.addEventListener('input', () => applyEditorValue(side, Math.max(0, Math.trunc(Number(input.value) || 0))));
   });
-  Object.entries(editorSyncToggles).forEach(([key, input]) => {
-    input.addEventListener('change', () => applyEditorValue(key, input.checked));
-  });
   function openEditor() {
     if (!dims || editorDialog.open) return;
     editorDialog.showModal();
@@ -628,14 +616,10 @@ function cropSyncField(key, label) {
     key,
     default: true,
     render: (values, set) => {
-      const input = h('input', {
-        type: 'checkbox',
-        class: 'toggle',
-        checked: !!values[key],
-        'aria-label': `Synchronize ${label.replace(' / ', ' and ').toLowerCase()} crop values`,
-        onchange: () => set(key, input.checked),
+      const input = toggleButton(!!values[key], 'link', (checked) => set(key, checked), {
+        ariaLabel: `Synchronize ${label.replace(' / ', ' and ').toLowerCase()} crop values`,
       });
-      return h('label', { class: 'check small crop-sync' }, input, icon('link'), h('span', {}, label));
+      return h('div', { class: 'check small crop-sync' }, input, h('span', {}, label));
     },
   };
 }

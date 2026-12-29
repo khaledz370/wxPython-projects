@@ -40,6 +40,7 @@ export class SettingsPage {
   }
 
   renderForm() {
+    const ctx = this.ctx;
     const s = this.draft;
     this.form.replaceChildren();
     renderFields(this.form, [
