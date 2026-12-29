@@ -117,8 +117,12 @@ fn main() {
 
     let startup = app.handle().clone();
     std::thread::spawn(move || {
-        let folder = startup.state::<config::SettingsState>().get().translation_folder;
-        let _ = startup.state::<translate::TranslationService>().load(&folder);
+        let settings = startup.state::<config::SettingsState>().get();
+        if settings.auto_load_translation {
+            let _ = startup
+                .state::<translate::TranslationService>()
+                .load(&settings.translation_folder);
+        }
     });
 
     app.run(|handle, event| {

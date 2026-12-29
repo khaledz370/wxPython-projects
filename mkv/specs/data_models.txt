@@ -7,6 +7,7 @@ Root configuration entity persisted as JSON at %APPDATA%/MKVBatch/settings.json.
 - mkvtoolnix_dir (String): Custom directory containing MKVToolNix binaries (mkvmerge, mkvpropedit, mkvextract). Default: empty string.
 - ffmpeg_path (String): Custom path or directory for ffmpeg.exe. Default: empty string.
 - translation_folder (String): User-selected parent directory containing the downloaded SMaLL-100 model.
+- auto_load_translation (bool): Load the model at app startup. Default: false.
 - original_policy (OriginalPolicy): Action to take with original files after successful replacement.
 - backup_dir (String): Relative subfolder name or root directory name for backups. Default: 'mkv_old'.
 - backup_same_dir (bool): Ephemeral flag indicating whether backup folder should be created next to source file. Always persisted as false.
@@ -27,7 +28,7 @@ Root configuration entity persisted as JSON at %APPDATA%/MKVBatch/settings.json.
 - operation (Mutex): Serializes model loading, unloading, and translation jobs.
 - worker (Mutex<Option<Worker>>): Holds the persistent local model worker when loaded.
 - loading (AtomicBool): Indicates that startup or a manual Load action is initializing the model.
-- Lifecycle: Attempts to load a ready model on app startup; remains loaded across jobs; unloads on request, model-folder change, or app exit.
+- Lifecycle: Loads at app startup only when auto_load_translation is true; remains loaded across jobs; unloads on request, model-folder change, or app exit.
 
 ### Worker (Private Struct)
 - child (Arc<Mutex<Child>>): Long-lived bundled Python process running CTranslate2.

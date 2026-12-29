@@ -66,7 +66,8 @@ translate | uses | subtitles::to_bytes
 translate | owns | local SMaLL-100 worker process
 translate | uses | bundled Python runtime and CTranslate2
 translate | keeps_model_loaded_between | translation jobs
-translate | releases_model_on | explicit unload or app exit
+translate | loads_at_startup_if | auto_load_translation setting is true
+translate | releases_model_on | explicit unload, model-folder change, or app exit
 translate | uses | langs::find
 translate | uses | files::TempFile
 images | decodes_with | image::ImageReader

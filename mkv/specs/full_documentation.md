@@ -583,7 +583,7 @@ Loads the configured model into a long-lived process, keeps it resident across t
 `TranslationService` serializes load, unload, and translation operations. `Worker` owns the Python process and JSON-lines pipes. Each active job registers the child process for pause/cancel handling. The Translate page shows model loaded state and offers Load and Unload controls.
 
 #### Business Logic
-The service attempts to load a ready model at app startup. Changing the model folder unloads the current worker. A translation job reuses the loaded process across its files.
+The service loads a ready model at app startup only when the saved auto-load setting is enabled (off by default). Changing the model folder unloads the current worker. A translation job reuses the loaded process across its files.
 
 #### Dependencies
 model.rs, subtitles.rs, files.rs, jobs.rs, langs.rs.
@@ -729,7 +729,7 @@ ui.js, api.js.
 Global application settings view component.
 
 #### Summary
-Renders configuration options: MKVToolNix and FFmpeg paths, original-file policy tabs, backup directory and compact backup-icon controls, concurrency, and theme.
+Renders configuration options: MKVToolNix and FFmpeg paths, full-width original-file, backup-icon, and theme tabs, backup directory, startup model loading toggle, and concurrency. Changes remain in a draft until Save or Discard.
 
 #### Technical Details
 ES6 class `SettingsPage`. Binds change handlers that update `ctx.settings` and persist to disk via `api.saveSettings()`.
@@ -754,7 +754,7 @@ Defines metadata and parameter schemas for all 9 application tools: Remux, Track
 ES6 module exporting `TOOLS`, `EXT`. The Translate panel reports model loading and loaded state and provides Load/Unload controls. Implements track editor, crop panel, and sidecar preview components.
 
 #### Business Logic
-Maps parameter names between frontend camelCase and backend snake_case. Enforces input validation (e.g. valid crop integers, non-negative numbers).
+Maps parameter names between frontend camelCase and backend snake_case. Enforces input validation (e.g. valid crop integers, non-negative numbers). Failed queue messages open the activity log when clicked.
 
 #### Dependencies
 api.js, ui.js.
@@ -944,6 +944,7 @@ For comprehensive data model definitions, refer to [specs/data_models.txt](specs
 - `Settings`: Root configuration object persisted at `%APPDATA%/MKVBatch/settings.json`.
 - `OriginalPolicy`: Enum controlling post-processing file disposition (`Backup`, `Folder`, `Recycle`, `Keep`).
 - `Settings.translation_folder`: User-selected parent folder containing the local SMaLL-100 model.
+- `Settings.auto_load_translation`: Default-off preference controlling whether the app loads the model on startup.
 - `TranslationService`: App-managed mutex-protected local worker with persistent loaded state.
 - `JobCtx`: Thread-safe context for executing and controlling batch operations.
 - `FileEntry`: Filesystem metadata for items displayed in the UI queue.

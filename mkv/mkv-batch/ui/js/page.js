@@ -36,6 +36,7 @@ export class ToolPage {
       acceptLabel: tool.acceptLabel,
       onFocus: (item) => tool.onFocus?.(item, this),
       onChange: () => { tool.onQueueChange?.(this); this.updateRunbar(); },
+      onFailureClick: () => this.ctx.toggleLog?.(true),
       excludeMkvOption: tool.excludeMkvOption,
       excludeVideoOption: tool.excludeVideoOption,
       fileFilterOption: tool.fileFilterOption,

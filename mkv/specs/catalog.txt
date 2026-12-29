@@ -20,7 +20,7 @@
 [Module] mkv.pyw: Legacy monolithic wxPython application implementation providing batch MKV remuxing, cropping, audio conversion, and translation.
 [Module] mkv.py: Legacy GUI layout definition generated from wxFormBuilder v4.1 for wxPython.
 [Module] mkvCodes.py: Legacy GUI event bindings and controller logic generated from wxFormBuilder v3.10.
-[Struct] Settings: Root application configuration structure holding paths, policies, UI theme, and local model folder.
+[Struct] Settings: Root application configuration structure holding paths, policies, UI theme, local model folder, and default-off startup model loading.
 [Struct] SettingsState: Thread-safe Mutex wrapper around Settings loaded into Tauri state management.
 [Struct] TranslationService: App-managed worker state that loads the local model once and keeps it resident between jobs.
 [Enum] OriginalPolicy: Policy enumeration defining how source files are handled post-conversion: Backup, Folder, Recycle, or Keep.

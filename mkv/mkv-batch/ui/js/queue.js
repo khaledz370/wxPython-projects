@@ -61,7 +61,7 @@ export class Queue {
    * @param {Function} o.onFocus  (item) when a row is clicked
    * @param {Function} o.onChange () when items are added/removed
    */
-  constructor({ accept, acceptLabel, onFocus, onChange, excludeMkvOption, excludeVideoOption, fileFilterOption }) {
+  constructor({ accept, acceptLabel, onFocus, onChange, onFailureClick, excludeMkvOption, excludeVideoOption, fileFilterOption }) {
     this.accept = accept;
     this.items = [];
     /** lower-cased paths already listed, so the same file is never queued twice */
@@ -73,6 +73,7 @@ export class Queue {
     this.running = false;
     this.onFocus = onFocus || (() => {});
     this.onChange = onChange || (() => {});
+    this.onFailureClick = onFailureClick || (() => {});
     this.recursive = true;
     this.excludeMkvOption = !!excludeMkvOption;
     this.excludeMkv = this.excludeMkvOption;
@@ -445,7 +446,10 @@ export class Queue {
     const cell = row.querySelector('.q-status');
     const text = item.message || (item.status === 'queued' ? item.note : '');
     const pill = h('span', { class: `pill st-${item.status}` }, item.status === 'running' ? `${Math.round(item.progress)}%` : STATUS_LABEL[item.status] || item.status);
-    const parts = [h('div', { class: 'q-status-line' }, pill, h('span', { class: 'q-msg', title: text || '' }, text || ''))];
+    const message = item.status === 'error' && text
+      ? h('button', { class: 'q-msg q-msg-link', type: 'button', title: 'Open the activity log for error details', onclick: (e) => { e.stopPropagation(); this.onFailureClick(item); } }, icon('log'), h('span', { class: 'q-msg-link-text' }, text))
+      : h('span', { class: 'q-msg', title: text || '' }, text || '');
+    const parts = [h('div', { class: 'q-status-line' }, pill, message)];
     if (item.status === 'running') parts.push(h('div', { class: 'q-bar' }, h('span', { style: { width: `${item.progress}%` } })));
     cell.replaceChildren(...parts);
     row.className = `q-row st-row-${item.status}${this.items.indexOf(item) === this.focus ? ' focus' : ''}`;

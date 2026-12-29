@@ -111,7 +111,7 @@ MKV Batch employs a hybrid architecture structured into four distinct design pat
 
 ### Local Translation Model
 - **SMaLL-100** runs through the bundled local Python runtime and CTranslate2, using CUDA when available and CPU otherwise.
-- The app starts the worker when a ready model is configured, retains it in memory across translation jobs, and unloads it on request or app exit. The Translate page exposes loaded/loading status and Load/Unload controls.
+- The app starts the worker at launch only when the saved startup toggle is on (off by default), retains it in memory across translation jobs, and unloads it on request or app exit. The Translate page exposes loaded/loading status and Load/Unload controls.
 
 ---
 

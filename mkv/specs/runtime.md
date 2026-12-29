@@ -108,3 +108,4 @@ Status: Completed 100%
 
 Documentation ready in /specs
 - [2026-12-29] Updated local translation worker lifecycle, Load/Unload IPC controls, status reporting, and page-state persistence; existing processed-file counts remain unchanged.
+- [2026-12-29] Added default-off model auto-load preference, explicit settings Save/Discard, full-width settings tabs, and clickable failed queue messages that open the activity log.

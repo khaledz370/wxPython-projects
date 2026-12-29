@@ -33,6 +33,8 @@ pub struct Settings {
     pub mkvtoolnix_dir: String,
     pub ffmpeg_path: String,
     pub translation_folder: String,
+    /// Load the local translation model into memory automatically when the app starts.
+    pub auto_load_translation: bool,
     pub original_policy: OriginalPolicy,
     /// Folder name under the source drive root, or an absolute central folder.
     pub backup_dir: String,
@@ -54,6 +56,7 @@ impl Default for Settings {
             mkvtoolnix_dir: String::new(),
             ffmpeg_path: String::new(),
             translation_folder: String::new(),
+            auto_load_translation: false,
             original_policy: OriginalPolicy::Backup,
             backup_dir: "mkv_old".into(),
             backup_same_dir: false,
