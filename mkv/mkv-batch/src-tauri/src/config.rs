@@ -15,7 +15,8 @@ pub enum OriginalPolicy {
     Backup,
     /// Backup folder inside a folder the user picked (`backup_folder`).
     Folder,
-    Recycle,
+    // Older settings may request recycling. Preserve the original in place.
+    #[serde(alias = "recycle")]
     Keep,
 }
 
@@ -28,44 +29,10 @@ impl OriginalPolicy {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default, rename_all = "camelCase")]
-pub struct TranslateSettings {
-    /// "google" | "google_cloud" | "openai"
-    pub provider: String,
-    pub google_api_key: String,
-    pub openai_base_url: String,
-    pub openai_api_key: String,
-    pub openai_model: String,
-    /// Negative = do not send a temperature (some models reject it).
-    pub temperature: f32,
-    pub batch_size: usize,
-    /// Requests sent at the same time (AI engine); the server must allow parallel predictions.
-    pub parallel_requests: usize,
-    pub context_hint: String,
-    pub timeout_secs: u64,
-}
-
-impl Default for TranslateSettings {
-    fn default() -> Self {
-        Self {
-            provider: "google".into(),
-            google_api_key: String::new(),
-            openai_base_url: "http://localhost:11434/v1".into(),
-            openai_api_key: String::new(),
-            openai_model: String::new(),
-            temperature: 0.2,
-            batch_size: 25,
-            parallel_requests: 1,
-            context_hint: String::new(),
-            timeout_secs: 180,
-        }
-    }
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug)]
-#[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     pub mkvtoolnix_dir: String,
     pub ffmpeg_path: String,
+    pub translation_folder: String,
     pub original_policy: OriginalPolicy,
     /// Folder name under the source drive root, or an absolute central folder.
     pub backup_dir: String,
@@ -79,7 +46,6 @@ pub struct Settings {
     /// Remove successfully processed files from the queue when a job ends.
     pub clear_after_finish: bool,
     pub theme: String,
-    pub translate: TranslateSettings,
 }
 
 impl Default for Settings {
@@ -87,6 +53,7 @@ impl Default for Settings {
         Self {
             mkvtoolnix_dir: String::new(),
             ffmpeg_path: String::new(),
+            translation_folder: String::new(),
             original_policy: OriginalPolicy::Backup,
             backup_dir: "mkv_old".into(),
             backup_same_dir: false,
@@ -95,7 +62,6 @@ impl Default for Settings {
             backup_icon: "trash".into(),
             clear_after_finish: true,
             theme: "dark".into(),
-            translate: TranslateSettings::default(),
         }
     }
 }
@@ -212,4 +178,21 @@ pub fn version_line(exe: &Path, flag: &str) -> Option<String> {
         .lines()
         .next()
         .map(|l| l.trim().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retired_settings_keep_originals_and_preserve_other_preferences() {
+        let settings: Settings = serde_json::from_str(
+            r#"{"originalPolicy":"recycle","backupDir":"old","translate":{"provider":"legacy"}}"#,
+        ).unwrap();
+        assert_eq!(settings.original_policy, OriginalPolicy::Keep);
+        assert_eq!(settings.backup_dir, "old");
+        let saved = serde_json::to_value(settings).unwrap();
+        assert_eq!(saved["originalPolicy"], "keep");
+        assert!(saved.get("translate").is_none());
+    }
 }

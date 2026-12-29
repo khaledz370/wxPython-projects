@@ -19,6 +19,19 @@ export function h(tag, attrs = {}, ...children) {
 }
 
 const PATHS = {
+  file: '<path d="M6 3h8l5 5v13H6zM14 3v6h5M9 13h7M9 17h5"/>',
+  copy: '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H4v12h1"/>',
+  download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
+  folders: '<path d="M4 4v12h5M4 8h5"/><rect x="10" y="4" width="10" height="6" rx="1"/><rect x="10" y="14" width="10" height="6" rx="1"/>',
+  exclude: '<circle cx="12" cy="12" r="9"/><path d="m6 6 12 12"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"/>',
+  hide: '<path d="M3 3l18 18M9 5a12 12 0 0 1 13 7l-3 4M6 6l-4 6a12 12 0 0 0 15 6M10 10a3 3 0 0 0 4 4"/>',
+  percent: '<path d="M5 19 19 5"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>',
+  video: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/>',
+  subtitles: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 12h3m3 0h6M6 15h6m3 0h3"/>',
+  tag: '<path d="M3 3h9l9 9-9 9-9-9z"/><circle cx="8" cy="8" r="1.5"/>',
+  clip: '<path d="M20 11 11 20a6 6 0 0 1-8-8l9-9a4 4 0 0 1 6 6l-9 9a2 2 0 0 1-3-3l9-9"/>',
+  star: '<path d="m12 3 3 6 6 1-4.5 4.5 1 6-5.5-3-5.5 3 1-6L3 10l6-1z"/>',
   remux: '<path d="M4 8h12l-3-3"/><path d="M20 16H8l3 3"/>',
   props: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
   extract: '<path d="M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/><path d="M12 15V3M7 8l5-5 5 5"/>',
@@ -102,22 +115,6 @@ export function toast(text, kind = 'info', ms = 4200) {
   setTimeout(() => el.remove(), ms + 400);
 }
 
-export function confirmDialog({ title, text, ok = 'OK', cancel = 'Cancel', danger = false }) {
-  return new Promise((resolve) => {
-    const root = document.getElementById('modalRoot');
-    const close = (v) => { overlay.remove(); resolve(v); };
-    const overlay = h('div', { class: 'modal-overlay', onclick: (e) => { if (e.target === overlay) close(false); } },
-      h('div', { class: 'modal' },
-        h('h2', {}, title),
-        h('p', {}, text),
-        h('div', { class: 'modal-actions' },
-          h('button', { class: 'btn ghost', type: 'button', onclick: () => close(false) }, cancel),
-          h('button', { class: `btn ${danger ? 'danger-solid' : 'primary'}`, type: 'button', onclick: () => close(true) }, ok))));
-    root.append(overlay);
-    overlay.querySelector('.modal-actions .btn:last-child').focus();
-  });
-}
-
 /**
  * Renders a declarative list of option fields.
  * Field types: heading, note, check, select, segmented, text, textarea, number, range, color, path, row.
@@ -139,7 +136,7 @@ export function renderFields(root, fields, values, onChange, ctx = {}) {
         return h('p', { class: 'field-note' }, f.text);
       case 'check': {
         const input = h('input', { type: 'checkbox', checked: !!values[f.key], onchange: () => set(f.key, input.checked) });
-        return h('div', { class: 'field' }, h('label', { class: 'check' }, input, h('span', {}, f.label, hint)));
+        return h('div', { class: 'field' }, h('label', { class: 'check' }, input, icon(f.icon || 'check'), h('span', {}, f.label, hint)));
       }
       case 'select': {
         control = h('select', { onchange: () => set(f.key, control.value) },
@@ -148,9 +145,13 @@ export function renderFields(root, fields, values, onChange, ctx = {}) {
         break;
       }
       case 'segmented': {
-        control = h('div', { class: 'seg' });
-        const paint = () => control.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === String(values[f.key])));
-        opts(f).forEach(([v, l]) => control.append(h('button', { type: 'button', 'data-v': String(v), onclick: () => { set(f.key, v); paint(); } }, l)));
+        control = h('div', { class: f.compact ? 'seg compact' : 'seg' });
+        const paint = () => control.querySelectorAll('button').forEach((b) => {
+          const selected = b.dataset.v === String(values[f.key]);
+          b.classList.toggle('on', selected);
+          b.setAttribute('aria-pressed', String(selected));
+        });
+        opts(f).forEach(([v, l, glyph]) => control.append(h('button', { type: 'button', 'data-v': String(v), onclick: () => { set(f.key, v); paint(); } }, icon(glyph || 'check'), l)));
         paint();
         break;
       }
@@ -185,7 +186,7 @@ export function renderFields(root, fields, values, onChange, ctx = {}) {
         };
         const clear = () => { input.value = ''; set(f.key, ''); };
         control = h('div', { class: 'path-input' }, input,
-          h('button', { class: 'btn small', type: 'button', onclick: browse }, 'Browse'),
+          h('button', { class: 'btn small', type: 'button', onclick: browse }, icon(f.mode === 'folder' ? 'folder' : 'file'), 'Browse'),
           h('button', { class: 'btn ghost small icon-only', type: 'button', title: 'Clear', onclick: clear }, icon('x')));
         control.setValue = (v) => { input.value = v; set(f.key, v); };
         break;

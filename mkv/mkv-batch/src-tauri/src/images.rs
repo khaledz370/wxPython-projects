@@ -16,7 +16,7 @@ use image::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io::Cursor;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub const FORMATS: &[&str] = &["png", "jpg", "webp", "bmp", "gif", "tiff", "ico", "tga", "qoi"];
 
@@ -186,7 +186,7 @@ fn encode(img: &DynamicImage, format: &str, quality: u8, webp_lossless: bool, bg
     Ok(buf)
 }
 
-pub fn convert(ctx: &JobCtx, _s: &Settings, list: &[PathBuf], opts: Value) -> Result<Summary, String> {
+pub fn convert(ctx: &JobCtx, _s: &Settings, opts: Value) -> Result<Summary, String> {
     let o: ImageOpts = parse_opts(opts)?;
     if !FORMATS.contains(&o.format.as_str()) {
         return Err(format!("Unknown output format {}", o.format));
@@ -200,7 +200,7 @@ pub fn convert(ctx: &JobCtx, _s: &Settings, list: &[PathBuf], opts: Value) -> Re
     } else {
         o.threads
     };
-    Ok(run_files(ctx, list, threads, |_, f| convert_one(&o, bg, f)))
+    Ok(run_files(ctx, threads, |_, f| convert_one(&o, bg, f)))
 }
 
 fn convert_one(o: &ImageOpts, bg: [u8; 3], file: &Path) -> FileResult {

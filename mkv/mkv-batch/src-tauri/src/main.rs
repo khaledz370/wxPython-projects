@@ -8,13 +8,14 @@ mod images;
 mod jobs;
 mod langs;
 mod mkv;
+mod model;
 mod process;
 mod subtitles;
 mod translate;
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{Emitter, Manager, RunEvent, WindowEvent};
+use tauri::{Manager, RunEvent, WindowEvent};
 
 fn main() {
     let app = tauri::Builder::default()
@@ -84,15 +85,15 @@ fn main() {
             commands::mux_preview,
             commands::preset_parse,
             commands::start_job,
+            commands::append_job,
             commands::cancel_job,
             commands::pause_job,
             commands::image_thumb,
             commands::audio_cover,
             commands::crop_preview,
-            commands::translate_models,
-            commands::translate_test,
+            commands::translation_status,
+            commands::download_translation,
             commands::reveal_path,
-            commands::force_quit,
             commands::minimize_to_tray,
             commands::minimize_window,
             commands::toggle_maximize_window,
@@ -100,11 +101,11 @@ fn main() {
             commands::close_window,
         ])
         .on_window_event(|window, event| {
-            // Never close silently while mkvmerge/ffmpeg are writing files: ask the UI first.
+            // Keep running and paused jobs alive in the tray. An idle window closes normally.
             if let WindowEvent::CloseRequested { api, .. } = event {
-                if window.app_handle().state::<jobs::JobRegistry>().any_running() {
+                if window.state::<jobs::JobRegistry>().any_running() {
                     api.prevent_close();
-                    let _ = window.emit("confirm-close", ());
+                    let _ = window.hide();
                 }
             }
         })

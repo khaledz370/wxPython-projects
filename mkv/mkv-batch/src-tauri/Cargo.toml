@@ -20,13 +20,14 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 webp = { version = "0.3", default-features = false }
 # audio tags + embedded cover art
 lofty = "0.22"
-# HTTP for translation providers
-reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "native-tls"] }
+# One-time local translation model and runtime download
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "native-tls"] }
+sha2 = "0.10"
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 # subtitle charset detection
 encoding_rs = "0.8"
 chardetng = "0.1"
 rayon = "1"
-trash = "5"
 fs4 = "0.13"
 shell-words = "1"
 base64 = "0.22"

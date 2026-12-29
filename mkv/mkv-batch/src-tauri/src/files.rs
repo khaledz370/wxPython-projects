@@ -3,7 +3,7 @@
 //! Safety rules used everywhere in the app:
 //! * new files are written to a temp name next to the target and only renamed when complete;
 //! * an existing file is never overwritten unless the user asked for it;
-//! * a source file is only moved (backup folder / Recycle Bin) after its replacement succeeded.
+//! * a source file is only moved to a backup folder when replacing it.
 
 use crate::config::{OriginalPolicy, Settings};
 use serde::Serialize;
@@ -301,16 +301,15 @@ pub fn backup_dir_for(s: &Settings, original: &Path) -> Result<PathBuf, String> 
     let name = s.backup_dir.trim();
     let name = if name.is_empty() { "mkv_old" } else { name };
     let p = Path::new(name);
-    Ok(if s.original_policy == OriginalPolicy::Folder {
+    let folder = p.file_name().unwrap_or_else(|| std::ffi::OsStr::new("mkv_old"));
+    Ok(if s.backup_same_dir {
+        original.parent().unwrap_or(Path::new(".")).join(folder)
+    } else if s.original_policy == OriginalPolicy::Folder {
         let parent = s.backup_folder.trim();
         if parent.is_empty() {
             return Err("Choose the folder for backups in Settings".into());
         }
-        let folder = p.file_name().unwrap_or_else(|| std::ffi::OsStr::new("mkv_old"));
         Path::new(parent).join(folder)
-    } else if s.backup_same_dir {
-        let folder = p.file_name().unwrap_or_else(|| std::ffi::OsStr::new("mkv_old"));
-        original.parent().unwrap_or(Path::new(".")).join(folder)
     } else if p.is_absolute() {
         p.to_path_buf()
     } else {
@@ -327,9 +326,6 @@ pub fn backup_dir_for(s: &Settings, original: &Path) -> Result<PathBuf, String> 
 pub fn dispose_original(s: &Settings, original: &Path) -> Result<String, String> {
     match s.original_policy {
         OriginalPolicy::Keep => Ok(String::new()),
-        OriginalPolicy::Recycle => trash::delete(original)
-            .map(|_| "original sent to Recycle Bin".to_string())
-            .map_err(|e| format!("Recycle Bin: {e}")),
         OriginalPolicy::Backup | OriginalPolicy::Folder => {
             let dir = backup_dir_for(s, original)?;
             fs::create_dir_all(&dir).map_err(|e| format!("Can't create {}: {e}", dir.display()))?;
@@ -459,4 +455,39 @@ pub fn reveal(path: &Path) {
         }
     }
     let _ = cmd.spawn();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn same_directory_temporarily_overrides_specific_folder() {
+        let original = Path::new("movies/film.mkv");
+        let mut settings = Settings {
+            original_policy: OriginalPolicy::Folder,
+            backup_folder: "archive".into(),
+            backup_dir: "old".into(),
+            backup_same_dir: true,
+            ..Settings::default()
+        };
+        assert_eq!(backup_dir_for(&settings, original).unwrap(), Path::new("movies/old"));
+
+        settings.backup_same_dir = false;
+        assert_eq!(backup_dir_for(&settings, original).unwrap(), Path::new("archive/old"));
+    }
+
+    #[test]
+    fn same_directory_does_not_require_a_specific_folder() {
+        let mut settings = Settings {
+            original_policy: OriginalPolicy::Folder,
+            backup_same_dir: true,
+            ..Settings::default()
+        };
+        let original = Path::new("movies/film.mkv");
+        assert_eq!(backup_dir_for(&settings, original).unwrap(), Path::new("movies/mkv_old"));
+
+        settings.backup_same_dir = false;
+        assert!(backup_dir_for(&settings, original).is_err());
+    }
 }

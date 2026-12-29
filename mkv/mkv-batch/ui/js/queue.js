@@ -68,6 +68,7 @@ export class Queue {
     this.known = new Set();
     /** folder scans still in progress */
     this.scanning = 0;
+    this.imports = Promise.resolve();
     this.focus = -1;
     this.running = false;
     this.onFocus = onFocus || (() => {});
@@ -89,11 +90,11 @@ export class Queue {
     const rec = h('input', { type: 'checkbox', class: 'toggle', checked: true, onchange: () => { this.recursive = rec.checked; } });
     const excludeMkv = h('input', { type: 'checkbox', class: 'toggle', checked: true, onchange: () => { this.excludeMkv = excludeMkv.checked; } });
     const excludeMkvLabel = this.excludeMkvOption
-      ? h('label', { class: 'check small exclude-mkv', title: 'Skip MKV files when adding a folder' }, excludeMkv, h('span', {}, 'exclude MKV'))
+      ? h('label', { class: 'check small exclude-mkv', title: 'Skip MKV files when adding a folder' }, excludeMkv, icon('exclude'), h('span', {}, 'exclude MKV'))
       : null;
     const excludeVideo = h('input', { type: 'checkbox', class: 'toggle', checked: true, onchange: () => { this.excludeVideo = excludeVideo.checked; } });
     const excludeVideoLabel = this.excludeVideoOption
-      ? h('label', { class: 'check small exclude-video', title: 'Exclude video files when importing' }, excludeVideo, h('span', {}, 'exclude videos'))
+      ? h('label', { class: 'check small exclude-video', title: 'Exclude video files when importing' }, excludeVideo, icon('exclude'), h('span', {}, 'exclude videos'))
       : null;
 
     this.filterDot = h('span', { class: 'filter-dot', hidden: true });
@@ -171,15 +172,15 @@ export class Queue {
         h('div', { class: 'q-empty-title' }, 'Drop files or folders here'),
         h('div', { class: 'q-empty-sub' }, acceptLabel || ''),
         h('div', { class: 'q-empty-actions' },
-          h('button', { class: 'btn small', type: 'button', onclick: () => this.browseFiles() }, 'Browse files'),
-          h('button', { class: 'btn small', type: 'button', onclick: () => this.browseFolder() }, 'Browse folder'))));
+          h('button', { class: 'btn small', type: 'button', onclick: () => this.browseFiles() }, icon('file'), 'Browse files'),
+          h('button', { class: 'btn small', type: 'button', onclick: () => this.browseFolder() }, icon('folder'), 'Browse folder'))));
     this.countEl = h('span', { class: 'q-count' });
     this.scanText = h('span', { class: 'q-scan-text' });
     this.scanEl = h('div', { class: 'q-scan', hidden: true, role: 'status' }, h('span', { class: 'spinner' }), this.scanText);
 
     return h('div', { class: 'card queue' },
       h('div', { class: 'q-toolbar' }, this.btnAdd, this.btnFolder,
-        h('label', { class: 'check small subfolders', title: 'Include files in subfolders when adding a folder' }, rec, h('span', {}, 'subfolders')),
+        h('label', { class: 'check small subfolders', title: 'Include files in subfolders when adding a folder' }, rec, icon('folders'), h('span', {}, 'subfolders')),
         excludeMkvLabel,
         excludeVideoLabel,
         this.btnFilter,
@@ -267,29 +268,57 @@ export class Queue {
     if (dir) await this.addPaths([dir], this.recursive);
   }
 
-  /** Files are listed as the scan finds them, then put in natural order once it completes. */
-  async addPaths(paths, recursive = true) {
-    if (this.running) { toast('Wait for the current job to finish before adding files.', 'info'); return 0; }
+  /** Serialize imports so a small second drop cannot jump ahead of a large folder. */
+  addPaths(paths, recursive = true) {
+    if (!this.scanning++) this.scanFound = 0;
+    this.showScan();
+    const job = this.currentJob?.();
+    this.imports = this.imports.then(() => this.scanPaths(paths, recursive, job));
+    return this.imports;
+  }
+
+  async scanPaths(paths, recursive, job) {
     const keep = (list) => this.filterList(list, recursive);
     const mine = new Set();
     let found = 0;
-    if (!this.scanning++) this.scanFound = 0;
-    this.showScan();
+    let reserved = false;
+    let fresh = [];
     try {
+      if (job && job === this.currentJob()) {
+        const id = await job.starting;
+        reserved = await api.appendJob(id, [], true);
+      }
       const all = await api.scan(paths, this.effectiveAccept(), recursive, (batch) => {
         const entries = keep(batch);
         found += entries.length;
         this.scanFound += entries.length;
         this.showScan();
-        this.add(entries).forEach((it) => mine.add(it));
+        if (!job) this.add(entries).forEach((it) => mine.add(it));
       });
-      this.add(keep(all)).forEach((it) => mine.add(it));
-      this.sortAdded(mine, keep(all));
+      const sorted = keep(all);
+      fresh = this.add(sorted);
+      fresh.forEach((it) => mine.add(it));
+      if (!job) this.sortAdded(mine, sorted);
     } catch (e) {
       toast(`Could not read ${paths.length === 1 ? paths[0] : 'those folders'}: ${e}`, 'error');
     } finally {
       this.scanning--;
       this.showScan();
+      if (reserved && job === this.currentJob()) {
+        const offset = job.map.length;
+        const start = this.items.length - fresh.length;
+        // A fast worker can report progress before the command returns.
+        fresh.forEach((_, i) => job.map.push(start + i));
+        this.onChange();
+        try {
+          const accepted = await api.appendJob(job.id, fresh.map((it) => it.path), this.scanning > 0);
+          if (!accepted) job.map.length = offset;
+        } catch (e) {
+          job.map.length = offset;
+          await api.appendJob(job.id, [], false).catch(() => {});
+          toast(`Files left in the queue for the next run. ${e}`, 'error');
+        }
+      }
     }
     if (!mine.size) toast(found ? 'Those files are already in the list.' : 'No supported files found.', 'info');
     return mine.size;
@@ -389,7 +418,7 @@ export class Queue {
 
   setRunning(v) {
     this.running = v;
-    [this.btnAdd, this.btnFolder, this.btnRemove, this.btnReset, this.btnSweep, this.btnClear].forEach((b) => { b.disabled = v; });
+    [this.btnRemove, this.btnReset, this.btnSweep, this.btnClear].forEach((b) => { b.disabled = v; });
     this.el.classList.toggle('is-running', v);
   }
 

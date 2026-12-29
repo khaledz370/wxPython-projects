@@ -24,7 +24,7 @@
       <button id="titlebarMaximize" class="titlebar-btn" type="button" title="Maximize" aria-label="Maximize">
         <span data-icon="maximize"></span>
       </button>
-      <button id="titlebarClose" class="titlebar-btn titlebar-close" type="button" title="Close" aria-label="Close">
+      <button id="titlebarClose" class="titlebar-btn titlebar-close" type="button" title="Close (hide in tray while jobs are running)" aria-label="Close">
         <span data-icon="x"></span>
       </button>
     </nav>
@@ -54,10 +54,10 @@
       <section id="logPanel" class="log-panel" hidden>
         <header class="log-head">
           <strong>Activity log</strong>
-          <label class="check small"><input type="checkbox" id="logShowCmd" /><span>show commands</span></label>
+          <label class="check small"><input type="checkbox" id="logShowCmd" /><span data-icon="preset"></span><span>show commands</span></label>
           <span class="grow"></span>
-          <button class="btn ghost small" id="logCopy" type="button">Copy</button>
-          <button class="btn ghost small" id="logClear" type="button">Clear</button>
+          <button class="btn ghost small" id="logCopy" type="button"><span data-icon="copy"></span>Copy</button>
+          <button class="btn ghost small" id="logClear" type="button"><span data-icon="sweep"></span>Clear</button>
           <button class="btn ghost small icon-only" id="logClose" type="button" aria-label="Close log"><span data-icon="x"></span></button>
         </header>
         <div id="logBody" class="log-body"></div>
@@ -69,7 +69,6 @@
     <div class="drop-card"><span data-icon="plus"></span><div id="dropText">Drop to add files</div></div>
   </div>
   <div id="toasts" class="toasts"></div>
-  <div id="modalRoot"></div>
 
   <script type="module" src="js/app.js"></script>
 </body>

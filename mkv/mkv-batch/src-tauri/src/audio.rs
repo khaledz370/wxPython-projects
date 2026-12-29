@@ -86,7 +86,7 @@ enum CoverAction {
     Remove,
 }
 
-pub fn job(ctx: &JobCtx, s: &Settings, list: &[PathBuf], opts: Value) -> Result<Summary, String> {
+pub fn job(ctx: &JobCtx, s: &Settings, opts: Value) -> Result<Summary, String> {
     let o: AudioOpts = parse_opts(opts)?;
     let ffmpeg = if o.convert {
         Some(config::ffmpeg_exe(s).ok_or("ffmpeg not found. Install it or set its path in Settings.")?)
@@ -108,7 +108,7 @@ pub fn job(ctx: &JobCtx, s: &Settings, list: &[PathBuf], opts: Value) -> Result<
         None
     };
     let threads = o.threads.clamp(1, 16);
-    Ok(run_files(ctx, list, threads, |i, f| {
+    Ok(run_files(ctx, threads, |i, f| {
         audio_one(ctx, &o, ffmpeg.as_deref(), fixed_cover.as_ref(), i, f)
     }))
 }

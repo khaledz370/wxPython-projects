@@ -404,10 +404,10 @@ struct RemuxOpts {
     chapter_minutes: u32,
 }
 
-pub fn remux(ctx: &JobCtx, s: &Settings, list: &[PathBuf], opts: Value) -> Result<Summary, String> {
+pub fn remux(ctx: &JobCtx, s: &Settings, opts: Value) -> Result<Summary, String> {
     let o: RemuxOpts = parse_opts(opts)?;
     let t = tools(s)?;
-    Ok(run_files(ctx, list, s.parallel_files.clamp(1, 16), |i, f| remux_one(ctx, s, &t, &o, i, f)))
+    Ok(run_files(ctx, s.parallel_files.clamp(1, 16), |i, f| remux_one(ctx, s, &t, &o, i, f)))
 }
 
 fn remux_one(ctx: &JobCtx, s: &Settings, t: &Tools, o: &RemuxOpts, index: usize, file: &Path) -> FileResult {
@@ -709,10 +709,10 @@ fn remux_via_ffmpeg(
     process::run_ffmpeg(ctx, index, cmd, range)
 }
 
-pub fn extract(ctx: &JobCtx, s: &Settings, list: &[PathBuf], opts: Value) -> Result<Summary, String> {
+pub fn extract(ctx: &JobCtx, s: &Settings, opts: Value) -> Result<Summary, String> {
     let o: ExtractOpts = parse_opts(opts)?;
     let t = tools(s)?;
-    Ok(run_files(ctx, list, s.parallel_files.clamp(1, 16), |i, f| extract_one(ctx, s, &t, &o, i, f)))
+    Ok(run_files(ctx, s.parallel_files.clamp(1, 16), |i, f| extract_one(ctx, s, &t, &o, i, f)))
 }
 
 fn extract_one(ctx: &JobCtx, s: &Settings, t: &Tools, o: &ExtractOpts, index: usize, file: &Path) -> FileResult {
@@ -1002,10 +1002,10 @@ impl Default for MuxOpts {
     }
 }
 
-pub fn mux(ctx: &JobCtx, s: &Settings, list: &[PathBuf], opts: Value) -> Result<Summary, String> {
+pub fn mux(ctx: &JobCtx, s: &Settings, opts: Value) -> Result<Summary, String> {
     let o: MuxOpts = parse_opts(opts)?;
     let t = tools(s)?;
-    Ok(run_files(ctx, list, s.parallel_files.clamp(1, 16), |i, f| mux_one(ctx, s, &t, &o, i, f)))
+    Ok(run_files(ctx, s.parallel_files.clamp(1, 16), |i, f| mux_one(ctx, s, &t, &o, i, f)))
 }
 
 fn mux_one(ctx: &JobCtx, s: &Settings, t: &Tools, o: &MuxOpts, index: usize, file: &Path) -> FileResult {
@@ -1088,13 +1088,13 @@ struct CropOpts {
     clear: bool,
 }
 
-pub fn crop(ctx: &JobCtx, s: &Settings, list: &[PathBuf], opts: Value) -> Result<Summary, String> {
+pub fn crop(ctx: &JobCtx, s: &Settings, opts: Value) -> Result<Summary, String> {
     let o: CropOpts = parse_opts(opts)?;
     if !o.clear && o.top + o.right + o.bottom + o.left == 0 {
         return Err("All crop values are 0. Enter values or choose \"Remove crop\".".into());
     }
     let t = tools(s)?;
-    Ok(run_files(ctx, list, s.parallel_files.clamp(1, 16), |i, f| crop_one(ctx, s, &t, &o, i, f)))
+    Ok(run_files(ctx, s.parallel_files.clamp(1, 16), |i, f| crop_one(ctx, s, &t, &o, i, f)))
 }
 
 fn parse_dims(dims: &str) -> Option<(u32, u32)> {
@@ -1184,7 +1184,7 @@ struct Cover {
     mime: String,
 }
 
-pub fn props(ctx: &JobCtx, s: &Settings, list: &[PathBuf], opts: Value) -> Result<Summary, String> {
+pub fn props(ctx: &JobCtx, s: &Settings, opts: Value) -> Result<Summary, String> {
     let o: PropsOpts = parse_opts(opts)?;
     let t = tools(s)?;
     let cover = if o.cover.trim().is_empty() {
@@ -1196,7 +1196,7 @@ pub fn props(ctx: &JobCtx, s: &Settings, list: &[PathBuf], opts: Value) -> Resul
         fs::write(&path, bytes).map_err(|e| format!("Cover: {e}"))?;
         Some(Cover { path, name: format!("cover.{ext}"), mime: mime.to_string() })
     };
-    Ok(run_files(ctx, list, s.parallel_files.clamp(1, 16), |i, f| props_one(ctx, &t, &o, cover.as_ref(), i, f)))
+    Ok(run_files(ctx, s.parallel_files.clamp(1, 16), |i, f| props_one(ctx, &t, &o, cover.as_ref(), i, f)))
 }
 
 fn parse_selector(sel: &str) -> Option<(&'static str, usize)> {
@@ -1360,14 +1360,14 @@ pub fn preset_args(source: &str, options_file: &str, args: &str) -> Result<Vec<S
     }
 }
 
-pub fn preset(ctx: &JobCtx, s: &Settings, list: &[PathBuf], opts: Value) -> Result<Summary, String> {
+pub fn preset(ctx: &JobCtx, s: &Settings, opts: Value) -> Result<Summary, String> {
     let o: PresetOpts = parse_opts(opts)?;
     let args = preset_args(&o.source, &o.options_file, &o.args)?;
     if args.is_empty() {
         return Err("The preset has no options".into());
     }
     let t = tools(s)?;
-    Ok(run_files(ctx, list, s.parallel_files.clamp(1, 16), |i, file| {
+    Ok(run_files(ctx, s.parallel_files.clamp(1, 16), |i, file| {
         let out = mkv_target(file);
         let tmp = TempFile::new(files::temp_sibling(&out));
         let mut a = Args::new();

@@ -1,7 +1,7 @@
 // Tool definitions. Each tool = a page. To add an option: add a field here and the
 // matching field in the Rust options struct (same name, camelCase ↔ snake_case).
 import { api } from './api.js';
-import { h, icon, toast, debounce, fmtSize, fmtTime, renderFields } from './ui.js';
+import { h, icon, toast, debounce, fmtSize, fmtTime } from './ui.js';
 
 export const EXT = {
   video: ['mkv', 'mp4', 'm4v', 'mov', 'avi', 'ts', 'm2ts', 'mts', 'webm', 'flv', 'ogm', 'ogv', 'mpg', 'mpeg', 'vob', '3gp', 'divx', 'mk3d'],
@@ -224,7 +224,7 @@ function cropPanel(page) {
     disabled: true,
     onchange: () => paint(),
   });
-  const hideControl = h('label', { class: 'check small crop-hide-control' }, hideToggle, h('span', {}, 'Hide cropped area'));
+  const hideControl = h('label', { class: 'check small crop-hide-control' }, hideToggle, icon('hide'), h('span', {}, 'Hide cropped area'));
   const meta = h('div', { class: 'preview-meta' });
   const editorMeta = h('div', { class: 'crop-editor-output preview-meta' });
   const editorInputs = {};
@@ -253,7 +253,7 @@ function cropPanel(page) {
       'aria-label': label,
     });
     editorSyncToggles[key] = input;
-    return h('label', { class: 'check small crop-editor-sync' }, input, h('span', {}, label));
+    return h('label', { class: 'check small crop-editor-sync' }, input, icon('link'), h('span', {}, label));
   });
   const editorNote = h('p', { class: 'crop-editor-note field-note', hidden: true }, 'Choose Set crop in the main panel to adjust crop values.');
   const closeButton = h('button', {
@@ -635,7 +635,7 @@ function cropSyncField(key, label) {
         'aria-label': `Synchronize ${label.replace(' / ', ' and ').toLowerCase()} crop values`,
         onchange: () => set(key, input.checked),
       });
-      return h('label', { class: 'check small crop-sync' }, input, h('span', {}, label));
+      return h('label', { class: 'check small crop-sync' }, input, icon('link'), h('span', {}, label));
     },
   };
 }
@@ -704,197 +704,97 @@ function audioPreview(page) {
 }
 
 // ---------------------------------------------------------------------------
-// Translation engine panel (bound to settings.translate)
+// Local translation model
 // ---------------------------------------------------------------------------
-const AI_PRESETS = [
-  ['Ollama', 'http://localhost:11434/v1'],
-  ['LM Studio', 'http://localhost:1234/v1'],
-  ['llama.cpp', 'http://localhost:8080/v1'],
-  ['OpenAI', 'https://api.openai.com/v1'],
-  ['OpenRouter', 'https://openrouter.ai/api/v1'],
-  ['Gemini', 'https://generativelanguage.googleapis.com/v1beta/openai'],
-  ['Groq', 'https://api.groq.com/openai/v1'],
-];
-
-// Models reported by each server URL, so reopening the list is instant.
-const modelCache = new Map();
-
-/**
- * Model field: free text plus a dropdown that always lists every model the server has
- * (the chosen one is ticked). Typing narrows the list; opening it never does.
- */
-function modelPicker(t, value, onPick) {
-  const input = h('input', { type: 'text', value, placeholder: 'e.g. qwen2.5:14b, gpt-4o-mini', spellcheck: false, autocomplete: 'off' });
-  const toggle = h('button', { class: 'btn small icon-only', type: 'button', title: 'Show the models on the server' }, icon('chevron'));
-  const reload = h('button', { class: 'btn small icon-only', type: 'button', title: 'Ask the server for its models again' }, icon('refresh'));
-  const menu = h('div', { class: 'combo-menu', role: 'listbox' });
-  let open = false;
-  let filter = '';
-  let active = -1;
-  let shown = [];
-
-  const models = () => modelCache.get(t.openaiBaseUrl.trim());
-
-  async function fetchModels(force) {
-    if (!force && models()) return;
-    menu.replaceChildren(h('div', { class: 'combo-note' }, h('span', { class: 'spinner' }), 'Loading models…'));
-    reload.disabled = true;
-    try {
-      modelCache.set(t.openaiBaseUrl.trim(), await api.models(t));
-    } catch (e) {
-      menu.replaceChildren(h('div', { class: 'combo-note err-text' }, String(e)));
-      return;
-    } finally {
-      reload.disabled = false;
-    }
-    if (open) paint();
-  }
-
-  function pick(m) {
-    input.value = m;
-    onPick(m);
-    close();
-    input.focus();
-  }
-
-  function paint() {
-    const all = models();
-    if (!all) return;
-    const q = filter.trim().toLowerCase();
-    shown = q ? all.filter((m) => m.toLowerCase().includes(q)) : all;
-    if (!shown.length) {
-      menu.replaceChildren(h('div', { class: 'combo-note' }, all.length ? `No model matches "${filter.trim()}"` : 'The server reports no models'));
-      return;
-    }
-    const current = input.value.trim();
-    if (active >= shown.length) active = shown.length - 1;
-    menu.replaceChildren(...shown.map((m, i) => h('div', {
-      class: `combo-item${m === current ? ' on' : ''}${i === active ? ' active' : ''}`, role: 'option', title: m,
-      onmousedown: (e) => { e.preventDefault(); pick(m); },
-    }, h('span', { class: 'combo-tick' }, m === current ? icon('check') : null), h('span', { class: 'combo-label' }, m))));
-    (menu.querySelector('.combo-item.active') || menu.querySelector('.combo-item.on'))?.scrollIntoView({ block: 'nearest' });
-  }
-
-  function place() {
-    const r = input.getBoundingClientRect();
-    const below = window.innerHeight - r.bottom - 12;
-    const up = below < 180 && r.top > below;
-    Object.assign(menu.style, {
-      left: `${r.left}px`,
-      width: `${r.width}px`,
-      top: up ? '' : `${r.bottom + 4}px`,
-      bottom: up ? `${window.innerHeight - r.top + 4}px` : '',
-      maxHeight: `${Math.max(140, Math.min(300, (up ? r.top : below) - 8))}px`,
-    });
-  }
-
-  function onOutside(e) {
-    if (!menu.contains(e.target) && e.target !== input && !toggle.contains(e.target)) close();
-  }
-
-  function show() {
-    if (open) return;
-    if (!t.openaiBaseUrl.trim()) { toast('Enter the server URL first', 'info'); return; }
-    open = true;
-    filter = '';
-    active = -1;
-    document.body.append(menu);
-    place();
-    document.addEventListener('mousedown', onOutside, true);
-    window.addEventListener('resize', close);
-    // the options panel scrolls; keep the menu glued to the field
-    document.addEventListener('scroll', place, true);
-    if (models()) paint(); else fetchModels(false);
-  }
-
-  function close() {
-    if (!open) return;
-    open = false;
-    menu.remove();
-    document.removeEventListener('mousedown', onOutside, true);
-    window.removeEventListener('resize', close);
-    document.removeEventListener('scroll', place, true);
-  }
-
-  input.addEventListener('input', () => {
-    onPick(input.value);
-    filter = input.value;
-    active = 0;
-    if (!open) show(); else paint();
-  });
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      if (!open) { show(); return; }
-      if (!shown.length) return;
-      active = e.key === 'ArrowDown' ? Math.min(shown.length - 1, active + 1) : Math.max(0, active - 1);
-      paint();
-    } else if (e.key === 'Enter' && open && shown[active]) {
-      e.preventDefault();
-      pick(shown[active]);
-    } else if (e.key === 'Escape' && open) {
-      e.stopPropagation();
-      close();
-    }
-  });
-  input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) close(); }, 120));
-  // keep focus in the field (also when dragging the menu's scrollbar), so its blur doesn't close the menu
-  [toggle, reload, menu].forEach((b) => b.addEventListener('mousedown', (e) => e.preventDefault()));
-  toggle.addEventListener('click', () => { if (open) close(); else { show(); input.focus(); } });
-  reload.addEventListener('click', () => { if (!open) show(); fetchModels(true); });
-
-  return h('div', { class: 'path-input combo' }, input, toggle, reload);
-}
-
-function enginePanel(page) {
+function modelPanel(page) {
   const ctx = page.ctx;
-  const t = ctx.settings.translate;
-  const save = debounce(() => ctx.saveSettings(), 400);
-  const root = h('div', { class: 'fields' });
-  const result = h('div', { class: 'test-result muted' });
-  const isAi = (v) => v.provider === 'openai';
+  const path = h('div', { class: 'model-path' });
+  const status = h('div', { class: 'field-note', role: 'status' });
+  const meter = h('progress', { class: 'model-progress', 'aria-label': 'Model download', hidden: true });
+  const detail = h('div', { class: 'model-detail', hidden: true });
+  const choose = h('button', { class: 'btn small', type: 'button', onclick: pick }, icon('folder'), 'Choose folder');
+  const download = h('button', { class: 'btn primary small', type: 'button', hidden: true, onclick: install }, icon('download'));
+  const pause = h('button', { class: 'btn small', type: 'button', hidden: true, onclick: async () => {
+    pause.disabled = true;
+    try { await api.cancelJob(job); }
+    catch (e) { pause.disabled = false; fail(e); }
+  } }, icon('pause'), 'Pause download');
+  let job = null;
+  let timer;
+  let installing = false;
+  let revision = 0;
 
-  const fields = [
-    { type: 'segmented', key: 'provider', label: 'Engine', options: [['google', 'Google'], ['google_cloud', 'Google Cloud'], ['openai', 'AI model']] },
-    { type: 'note', text: 'Free Google Translate, no key needed. Fine for normal use; very large batches can get rate-limited.', show: (v) => v.provider === 'google' },
-    { type: 'password', key: 'googleApiKey', label: 'Google Cloud API key', show: (v) => v.provider === 'google_cloud' },
-    { type: 'custom', label: 'Server', show: isAi, render: (v, set) => h('div', { class: 'preset-chips' },
-      AI_PRESETS.map(([name, url]) => h('button', { type: 'button', class: `chip-btn${v.openaiBaseUrl === url ? ' on' : ''}`, onclick: () => { set('openaiBaseUrl', url); draw(); } }, name))) },
-    { type: 'text', key: 'openaiBaseUrl', label: 'Base URL (OpenAI-compatible)', placeholder: 'http://localhost:11434/v1', show: isAi },
-    { type: 'password', key: 'openaiApiKey', label: 'API key', placeholder: 'not needed for local servers', show: isAi },
-    { type: 'custom', label: 'Model', show: isAi, render: (v, set) => modelPicker(t, v.openaiModel, (m) => set('openaiModel', m)) },
-    { type: 'row', show: isAi, children: [
-      { type: 'number', key: 'batchSize', label: 'Lines / request', min: 1, max: 200 },
-      { type: 'number', key: 'timeoutSecs', label: 'Timeout (s)', min: 10, max: 1800 },
-    ] },
-    { type: 'number', key: 'parallelRequests', label: 'Parallel requests', min: 1, max: 8, show: isAi,
-      hint: 'Batches translated at the same time. Raise it only if your server runs several predictions at once (LM Studio: "Max concurrent predictions", Ollama: OLLAMA_NUM_PARALLEL).' },
-    { type: 'range', key: 'temperature', label: 'Temperature', min: 0, max: 1, step: 0.05, show: isAi },
-    { type: 'textarea', key: 'contextHint', label: 'Extra instructions', rows: 3, show: isAi,
-      placeholder: 'e.g. Anime series, keep Japanese honorifics. Use Modern Standard Arabic.' },
-  ];
-
-  function draw() {
-    root.replaceChildren();
-    renderFields(root, fields, t, () => save(), { api, langs: ctx.langs });
+  async function refresh() {
+    clearTimeout(timer);
+    const request = ++revision;
+    const info = await api.translationStatus();
+    if (request !== revision) return;
+    job = info.job;
+    const busy = !!job || installing;
+    const partial = !!info.folder && info.bytes > 0 && !info.ready;
+    page.modelReady = info.ready;
+    path.textContent = info.folder;
+    path.hidden = !info.folder;
+    choose.lastChild.textContent = info.folder ? 'Change folder' : 'Choose folder';
+    choose.disabled = busy;
+    download.hidden = !info.folder || info.ready || busy;
+    const remaining = Math.max(0, info.size - (info.bytes || 0));
+    download.replaceChildren(icon(remaining ? 'download' : 'check'), remaining
+      ? `${partial ? 'Resume' : 'Download'} · ${fmtSize(remaining)}` : 'Verify model');
+    meter.hidden = detail.hidden = !busy && !partial;
+    meter.max = info.size || 1;
+    meter.value = info.bytes || 0;
+    detail.replaceChildren(h('strong', {}, `${(100 * meter.value / meter.max).toFixed(1)}%`),
+      h('span', {}, `${fmtSize(meter.value)} of ${fmtSize(meter.max)}`));
+    pause.hidden = !job || info.bytes >= info.size;
+    if (!busy) pause.disabled = false;
+    if (!page.job) ctx.markRunning('translate', busy);
+    status.className = info.ready ? 'field-note ok-text' : 'field-note';
+    status.textContent = busy ? (pause.disabled ? 'Pausing…' : info.phase || 'Preparing download…')
+      : info.ready ? `Ready offline · ${info.device === 'cuda' ? 'NVIDIA GPU' : 'CPU'}`
+      : !info.folder ? 'Choose where to store the model. You can change the folder later.'
+      : partial ? 'Download paused. Your progress is saved.'
+      : info.gpu ? 'Includes NVIDIA acceleration. The CPU takes over if the GPU is unavailable.'
+      : 'Uses the GPU when available and falls back to CPU.';
+    if (busy) timer = setTimeout(() => refresh().catch(fail), 450);
   }
-  draw();
-  const test = h('button', { class: 'btn small', type: 'button', onclick: async () => {
-    test.disabled = true;
-    result.className = 'test-result muted';
-    result.textContent = 'Testing…';
+
+  function fail(error) {
+    status.className = 'field-note err-text';
+    status.textContent = String(error);
+  }
+
+  async function pick() {
     try {
-      await ctx.saveSettings();
-      const out = await api.testTranslate(t, page.values.target || 'ar');
-      result.className = 'test-result ok-text';
-      result.textContent = `✓ ${out}`;
-    } catch (e) {
-      result.className = 'test-result err-text';
-      result.textContent = String(e);
-    }
-    test.disabled = false;
-  } }, icon('check'), 'Test engine');
-  return sideCard('Engine', root, h('div', { class: 'test-row' }, test), result);
+      const folder = await api.pickFolder('Choose a folder for SMaLL-100');
+      if (!folder) return;
+      const next = { ...ctx.settings, translationFolder: folder };
+      await api.saveSettings(next);
+      ctx.settings.translationFolder = folder;
+      page.modelReady = false;
+      await refresh();
+    } catch (e) { fail(e); }
+  }
+
+  async function install() {
+    if (installing || job) return;
+    installing = true;
+    choose.disabled = true;
+    download.hidden = true;
+    status.textContent = 'Preparing download…';
+    const pending = api.downloadTranslation();
+    refresh().catch(fail);
+    let error;
+    try { await pending; }
+    catch (e) { if (!pause.disabled) error = e; }
+    installing = false;
+    await refresh().catch(fail);
+    if (error) fail(error);
+  }
+
+  refresh().catch(fail);
+  return sideCard('Local translation', h('strong', {}, 'SMaLL-100 · 100 languages'),
+    path, status, meter, detail, h('div', { class: 'model-actions' }, choose, download, pause));
 }
 
 // ---------------------------------------------------------------------------
@@ -914,9 +814,9 @@ export const TOOLS = [
       { type: 'select', key: 'defaultAudio', label: 'Default audio', options: langOptions([['', 'Leave as is']]), default: '' },
       { type: 'select', key: 'defaultSubtitle', label: 'Default subtitles', options: langOptions([['', 'Leave as is'], ['none', 'No default subtitle']]), default: '' },
       { type: 'heading', label: 'Clean up' },
-      { type: 'check', key: 'noAttachments', label: 'Remove attachments', hint: 'fonts, cover images' },
-      { type: 'check', key: 'noChapters', label: 'Remove chapters' },
-      { type: 'check', key: 'noGlobalTags', label: 'Remove global tags' },
+      { type: 'check', key: 'noAttachments', icon: 'clip', label: 'Remove attachments', hint: 'fonts, cover images' },
+      { type: 'check', key: 'noChapters', icon: 'log', label: 'Remove chapters' },
+      { type: 'check', key: 'noGlobalTags', icon: 'tag', label: 'Remove global tags' },
       { type: 'heading', label: 'Title & chapters' },
       { type: 'select', key: 'titleMode', label: 'Title', options: TITLE_MODES },
       { type: 'text', key: 'title', label: 'Custom title', show: (v) => v.titleMode === 'custom' },
@@ -934,9 +834,9 @@ export const TOOLS = [
       { type: 'text', key: 'title', label: 'Custom title', show: (v) => v.titleMode === 'custom' },
       { type: 'path', key: 'cover', label: 'Cover image', mode: 'file', filters: [{ name: 'Images', extensions: EXT.images }], placeholder: 'none', hint: 'Stored as the cover.jpg attachment. Replaces an existing cover.' },
       { type: 'heading', label: 'Remove' },
-      { type: 'check', key: 'deleteChapters', label: 'Chapters' },
-      { type: 'check', key: 'deleteTags', label: 'All tags' },
-      { type: 'check', key: 'deleteAttachments', label: 'All attachments', hint: 'includes fonts used by ASS subtitles' },
+      { type: 'check', key: 'deleteChapters', icon: 'log', label: 'Chapters' },
+      { type: 'check', key: 'deleteTags', icon: 'tag', label: 'All tags' },
+      { type: 'check', key: 'deleteAttachments', icon: 'clip', label: 'All attachments', hint: 'includes fonts used by ASS subtitles' },
       { type: 'note', text: 'Track edits from the editor are applied to every file by position (a1 = first audio track), which suits episodes of one release.' },
     ],
     main: (page) => trackEditor(page),
@@ -956,15 +856,15 @@ export const TOOLS = [
     acceptLabel: 'MKV · MP4 · AVI · TS · M2TS · MOV · WebM · WMV · MKA · MKS…',
     fields: [
       { type: 'heading', label: 'What to extract' },
-      { type: 'check', key: 'audio', label: 'Audio tracks', default: true },
-      { type: 'check', key: 'audioAsMka', label: 'All audio into one .mka file', hint: 'instead of raw streams (.aac, .ac3, .flac…)', show: (v) => v.audio },
-      { type: 'check', key: 'subtitles', label: 'Subtitle tracks', default: true },
-      { type: 'check', key: 'video', label: 'Video track' },
-      { type: 'check', key: 'attachments', label: 'Attachments', hint: 'fonts, covers' },
-      { type: 'check', key: 'chapters', label: 'Chapters (XML)' },
+      { type: 'check', key: 'audio', icon: 'audio', label: 'Audio tracks', default: true },
+      { type: 'check', key: 'audioAsMka', icon: 'audio', label: 'All audio into one .mka file', hint: 'instead of raw streams (.aac, .ac3, .flac…)', show: (v) => v.audio },
+      { type: 'check', key: 'subtitles', icon: 'subtitles', label: 'Subtitle tracks', default: true },
+      { type: 'check', key: 'video', icon: 'video', label: 'Video track' },
+      { type: 'check', key: 'attachments', icon: 'clip', label: 'Attachments', hint: 'fonts, covers' },
+      { type: 'check', key: 'chapters', icon: 'log', label: 'Chapters (XML)' },
       { type: 'text', key: 'langs', label: 'Only these languages', placeholder: 'all, or e.g. ara, eng', hint: 'Applies to audio and subtitle tracks.' },
       { type: 'heading', label: 'Output' },
-      { type: 'check', key: 'singleFolder', label: 'All files in one folder', default: true, hint: 'off: each file gets its own <name>_extracted folder' },
+      { type: 'check', key: 'singleFolder', icon: 'folder', label: 'All files in one folder', default: true, hint: 'off: each file gets its own <name>_extracted folder' },
       { type: 'path', key: 'outDir', mode: 'folder', label: 'Output folder', placeholder: 'next to each file, in an "extracted" folder' },
     ],
     validate: (v) => (v.audio || v.subtitles || v.video || v.attachments || v.chapters ? null : 'Pick at least one thing to extract.'),
@@ -976,13 +876,13 @@ export const TOOLS = [
     accept: EXT.video, acceptLabel: 'Videos: MKV · MP4 · AVI · TS · MOV…',
     fields: [
       { type: 'heading', label: 'Look for' },
-      { type: 'check', key: 'subtitles', label: 'Subtitles', hint: 'srt, ass, ssa, vtt, sup, idx/sub', default: true },
-      { type: 'check', key: 'audio', label: 'Audio', hint: 'mka, aac, ac3, eac3, dts, flac, mp3, opus…' },
+      { type: 'check', key: 'subtitles', icon: 'subtitles', label: 'Subtitles', hint: 'srt, ass, ssa, vtt, sup, idx/sub', default: true },
+      { type: 'check', key: 'audio', icon: 'audio', label: 'Audio', hint: 'mka, aac, ac3, eac3, dts, flac, mp3, opus…' },
       { type: 'select', key: 'defaultLang', label: 'Language when the name has none', options: langOptions([['und', 'Undetermined']]), default: 'und' },
       { type: 'heading', label: 'Tracks' },
-      { type: 'check', key: 'makeDefault', label: 'Make the first added subtitle the default', default: true },
-      { type: 'check', key: 'removeExistingSubs', label: 'Replace the existing subtitle tracks' },
-      { type: 'check', key: 'disposeSidecars', label: 'Move merged files away afterwards', hint: 'follows the backup / Recycle Bin rule in Settings' },
+      { type: 'check', key: 'makeDefault', icon: 'star', label: 'Make the first added subtitle the default', default: true },
+      { type: 'check', key: 'removeExistingSubs', icon: 'refresh', label: 'Replace the existing subtitle tracks' },
+      { type: 'check', key: 'disposeSidecars', icon: 'folder', label: 'Move merged files away afterwards', hint: 'follows the original file setting in Settings' },
     ],
     side: (page) => sidecarPanel(page),
     onFocus: (item, page) => page.sidecars.show(item),
@@ -996,7 +896,7 @@ export const TOOLS = [
     blurb: 'Set Matroska pixel-crop values so players hide black bars without re-encoding. MKV files change instantly in place; other formats are remuxed to MKV with the crop.',
     accept: EXT.video, acceptLabel: 'MKV · MP4 · AVI · TS · MOV…',
     fields: [
-      { type: 'segmented', key: 'mode', label: 'Action', options: [['set', 'Set crop'], ['clear', 'Remove crop']] },
+      { type: 'segmented', key: 'mode', label: 'Action', options: [['set', 'Set crop', 'crop'], ['clear', 'Remove crop', 'reset']] },
       { type: 'row', label: 'Pixels to crop', show: (v) => v.mode === 'set', children: [
         { type: 'number', key: 'top', label: 'Top', min: 0, max: 8000 },
         { type: 'number', key: 'right', label: 'Right', min: 0, max: 8000 },
@@ -1049,7 +949,7 @@ export const TOOLS = [
     blurb: 'Apply the same mkvmerge settings to many files: load an option file saved from MKVToolNix GUI (Multiplexer → Create option file) or type the arguments yourself.',
     accept: EXT.video, acceptLabel: 'MKV · MP4 · AVI · TS · MOV…',
     fields: [
-      { type: 'segmented', key: 'source', label: 'Preset from', options: [['file', 'Option file (.json)'], ['args', 'Typed arguments']] },
+      { type: 'segmented', key: 'source', label: 'Preset from', options: [['file', 'Option file (.json)', 'file'], ['args', 'Typed arguments', 'preset']] },
       { type: 'path', key: 'optionsFile', label: 'MKVToolNix option file', mode: 'file', filters: [{ name: 'Option files', extensions: ['json'] }], show: (v) => v.source === 'file' },
       { type: 'textarea', key: 'args', label: 'mkvmerge arguments', rows: 5, show: (v) => v.source === 'args',
         placeholder: '--no-attachments --audio-tracks jpn --default-track-flag 2:yes', hint: 'Leave out -o and the input file; they are added for every file.' },
@@ -1066,20 +966,19 @@ export const TOOLS = [
   {
     id: 'translate', job: 'translate', group: 'Subtitles', label: 'Translate', icon: 'translate', requires: null,
     title: 'Translate Subtitles', startLabel: 'Translate',
-    blurb: 'Translate SRT, VTT and ASS files, or the subtitle track inside MKV files, with Google or any OpenAI-compatible AI, including local models in Ollama or LM Studio. Timing and styling stay intact.',
+    blurb: 'Translate SRT, VTT, ASS and SSA files or text tracks inside MKVs. The model detects the source language automatically and translates on this computer.',
     accept: [...EXT.subs, ...EXT.matroska], acceptLabel: 'SRT · VTT · ASS · SSA · MKV with text subtitles',
     fields: [
-      { type: 'heading', label: 'Languages' },
-      { type: 'select', key: 'source', label: 'From', options: langOptions([['auto', 'Detect automatically']]), default: 'auto' },
-      { type: 'select', key: 'target', label: 'To', options: langOptions(), default: 'ar' },
+      { type: 'select', key: 'target', label: 'Translate to', default: 'ar',
+        options: ({ langs }) => langs.filter((l) => l.translation)
+          .sort((a, b) => a.name.localeCompare(b.name)).map((l) => [l.code, `${l.name} · ${l.code}`]) },
       { type: 'heading', label: 'MKV files' },
       { type: 'text', key: 'trackLang', label: 'Track to translate', placeholder: 'first text track, or a language e.g. eng' },
-      { type: 'check', key: 'muxBack', label: 'Add the translation to the MKV as a new track', hint: 'otherwise saved as Movie.<lang>.srt next to it' },
-      { type: 'check', key: 'setDefault', label: 'Make it the default subtitle', show: (v) => v.muxBack },
+      { type: 'check', key: 'muxBack', icon: 'mux', label: 'Add the translation to the MKV as a new track', hint: 'otherwise saved as Movie.<lang>.srt next to it' },
+      { type: 'check', key: 'setDefault', icon: 'star', label: 'Make it the default subtitle', show: (v) => v.muxBack },
     ],
-    side: (page) => enginePanel(page),
-    validate: (v) => (!v.target ? 'Choose a target language.' : v.source === v.target ? 'Source and target language are the same.' : null),
-    beforeStart: async (page) => { await page.ctx.saveSettings(); },
+    side: modelPanel,
+    validate: (v, page) => !page.modelReady ? 'Choose a folder and download the local model first.' : null,
   },
   {
     id: 'images', job: 'images', group: 'Media', label: 'Images', icon: 'image', requires: null,
@@ -1091,12 +990,12 @@ export const TOOLS = [
       { type: 'select', key: 'format', label: 'Convert to', default: 'webp', options: [
         ['png', 'PNG · lossless'], ['jpg', 'JPG'], ['webp', 'WebP'], ['bmp', 'BMP'], ['gif', 'GIF · first frame'],
         ['tiff', 'TIFF'], ['ico', 'ICO · multi-size icon'], ['tga', 'TGA'], ['qoi', 'QOI']] },
-      { type: 'check', key: 'webpLossless', label: 'Lossless WebP', show: (v) => v.format === 'webp' },
+      { type: 'check', key: 'webpLossless', icon: 'image', label: 'Lossless WebP', show: (v) => v.format === 'webp' },
       { type: 'range', key: 'quality', label: 'Quality', min: 1, max: 100, default: 85, show: (v) => v.format === 'jpg' || (v.format === 'webp' && !v.webpLossless) },
       { type: 'color', key: 'background', label: 'Fill transparent areas with', default: '#ffffff', show: (v) => v.format === 'jpg' },
-      { type: 'check', key: 'autoOrient', label: 'Rotate using EXIF orientation', default: true },
+      { type: 'check', key: 'autoOrient', icon: 'reset', label: 'Rotate using EXIF orientation', default: true },
       { type: 'heading', label: 'Size' },
-      { type: 'segmented', key: 'resize', label: 'Resize', options: [['none', 'Original'], ['fit', 'Fit inside'], ['percent', 'Scale %']] },
+      { type: 'segmented', key: 'resize', label: 'Resize', options: [['none', 'Original', 'image'], ['fit', 'Fit inside', 'expand'], ['percent', 'Scale %', 'percent']] },
       { type: 'row', show: (v) => v.resize === 'fit', children: [
         { type: 'number', key: 'maxWidth', label: 'Max width', min: 1, max: 30000, default: 1920 },
         { type: 'number', key: 'maxHeight', label: 'Max height', min: 1, max: 30000, default: 1920 },
@@ -1104,7 +1003,7 @@ export const TOOLS = [
       { type: 'range', key: 'percent', label: 'Scale (%)', min: 5, max: 400, default: 50, show: (v) => v.resize === 'percent' },
       { type: 'heading', label: 'Output' },
       ...outputFields(),
-      { type: 'check', key: 'overwrite', label: 'Replace files with the same name', hint: 'the source image itself is never overwritten' },
+      { type: 'check', key: 'overwrite', icon: 'copy', label: 'Replace files with the same name', hint: 'the source image itself is never overwritten' },
       { type: 'number', key: 'threads', label: 'Parallel jobs', min: 0, max: 64, hint: '0 = all CPU cores' },
     ],
     side: (page) => imagePreview(page),
@@ -1118,7 +1017,7 @@ export const TOOLS = [
     accept: [...EXT.audio, ...EXT.video], acceptLabel: 'MP3 · M4A · FLAC · WAV · OGG · OPUS · WMA · AIFF · APE… and videos',
     fields: [
       { type: 'heading', label: 'Conversion' },
-      { type: 'check', key: 'convert', label: 'Convert format', default: true, hint: 'turn off to only change covers of the files in place' },
+      { type: 'check', key: 'convert', icon: 'remux', label: 'Convert format', default: true, hint: 'turn off to only change covers of the files in place' },
       { type: 'select', key: 'format', label: 'Format', default: 'mp3', show: (v) => v.convert, options: [
         ['mp3', 'MP3'], ['m4a', 'AAC (.m4a)'], ['opus', 'Opus'], ['ogg', 'Ogg Vorbis'], ['flac', 'FLAC · lossless'], ['alac', 'ALAC (.m4a) · lossless'], ['wav', 'WAV · 16-bit PCM']] },
       { type: 'select', key: 'bitrate', label: 'Bitrate', numeric: true, default: 0, show: (v) => v.convert && ['mp3', 'm4a', 'opus', 'ogg'].includes(v.format), options: [

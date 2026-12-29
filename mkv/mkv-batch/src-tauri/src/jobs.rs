@@ -1,17 +1,15 @@
 //! Background jobs: one job = one tool run over a list of files.
 //! Progress is reported to the UI through the "job" event.
 
-use rayon::prelude::*;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 
 pub const CANCELLED: &str = "Cancelled";
@@ -60,12 +58,117 @@ pub fn parse_opts<T: DeserializeOwned>(value: Value) -> Result<T, String> {
     serde_json::from_value(value).map_err(|e| format!("Invalid options: {e}"))
 }
 
+#[derive(Default)]
+struct QueueState {
+    pending: VecDeque<PathBuf>,
+    next: usize,
+    active: usize,
+    scanning: bool,
+    paused: bool,
+    closed: bool,
+}
+
+#[derive(Default)]
+pub struct FileQueue {
+    state: Mutex<QueueState>,
+    changed: Condvar,
+}
+
+impl FileQueue {
+    /// Keep workers available while the UI finishes scanning and sorting new paths.
+    pub fn append(&self, files: Vec<String>, scanning: bool) -> bool {
+        let mut q = self.state.lock().unwrap();
+        if q.closed { return false; }
+        q.pending.extend(files.into_iter().map(PathBuf::from));
+        q.scanning = scanning;
+        self.changed.notify_all();
+        true
+    }
+
+    fn take(&self, started: impl FnOnce(usize)) -> Option<(usize, PathBuf)> {
+        let mut q = self.state.lock().unwrap();
+        loop {
+            if q.closed || (q.pending.is_empty() && q.active == 0 && !q.scanning) {
+                q.closed = true;
+                self.changed.notify_all();
+                return None;
+            }
+            if !q.paused {
+                if let Some(file) = q.pending.pop_front() {
+                    let index = q.next;
+                    q.next += 1;
+                    q.active += 1;
+                    // Publish the start before another worker can take the next row.
+                    started(index);
+                    return Some((index, file));
+                }
+            }
+            q = self.changed.wait(q).unwrap();
+        }
+    }
+
+    fn completed(&self) {
+        let mut q = self.state.lock().unwrap();
+        q.active -= 1;
+        if q.active == 0 { self.changed.notify_all(); }
+    }
+
+    pub fn close(&self) -> usize {
+        let mut q = self.state.lock().unwrap();
+        q.closed = true;
+        self.changed.notify_all();
+        q.next + q.pending.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parallel_workers_claim_rows_in_order_including_live_additions() {
+        let queue = FileQueue::default();
+        let starts = Mutex::new(Vec::new());
+        queue.append((0..16).map(|i| i.to_string()).collect(), true);
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    while let Some((i, path)) = queue.take(|i| starts.lock().unwrap().push(i)) {
+                        assert_eq!(path, PathBuf::from(i.to_string()));
+                        if i == 3 {
+                            assert!(queue.append((16..32).map(|i| i.to_string()).collect(), false));
+                        }
+                        std::thread::yield_now();
+                        queue.completed();
+                    }
+                });
+            }
+        });
+        assert_eq!(*starts.lock().unwrap(), (0..32).collect::<Vec<_>>());
+        assert!(!queue.append(vec!["late".into()], false));
+    }
+
+    #[test]
+    fn active_scan_keeps_queue_open_and_close_wakes_waiters() {
+        let queue = FileQueue::default();
+        queue.append(vec![], true);
+        std::thread::scope(|scope| {
+            let waiting = scope.spawn(|| queue.take(|_| {}));
+            assert!(queue.append(vec!["next".into()], true));
+            assert_eq!(waiting.join().unwrap(), Some((0, PathBuf::from("next"))));
+            queue.completed();
+            let waiting = scope.spawn(|| queue.take(|_| {}));
+            queue.close();
+            assert_eq!(waiting.join().unwrap(), None);
+        });
+    }
+}
+
 pub struct JobCtx {
     pub id: String,
     app: AppHandle,
     cancelled: AtomicBool,
-    paused: Mutex<bool>,
-    resumed: Condvar,
+    pub queue: FileQueue,
     children: Mutex<HashMap<u64, Arc<Mutex<Child>>>>,
     next_child: AtomicU64,
     last_progress: Mutex<HashMap<usize, i32>>,
@@ -78,43 +181,45 @@ impl JobCtx {
 
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
+        self.queue.close();
         for child in self.children.lock().unwrap().values() {
             let _ = child.lock().unwrap().kill();
         }
-        self.resumed.notify_all();
     }
 
     /// Pausing freezes running tools (ffmpeg, mkvmerge...) and holds back files not started yet.
     pub fn set_paused(&self, on: bool) {
-        let mut paused = self.paused.lock().unwrap();
-        if *paused == on {
+        let mut q = self.queue.state.lock().unwrap();
+        if q.paused == on {
             return;
         }
-        *paused = on;
+        q.paused = on;
         for child in self.children.lock().unwrap().values() {
             suspend(&child.lock().unwrap(), on);
         }
-        drop(paused);
-        self.resumed.notify_all();
+        drop(q);
+        self.queue.changed.notify_all();
     }
 
     /// Blocks while the job is paused (returns straight away on cancel).
     pub fn wait_if_paused(&self) {
-        let mut paused = self.paused.lock().unwrap();
-        while *paused && !self.is_cancelled() {
-            paused = self.resumed.wait_timeout(paused, Duration::from_millis(250)).unwrap().0;
+        let mut q = self.queue.state.lock().unwrap();
+        while q.paused && !self.is_cancelled() {
+            q = self.queue.changed.wait(q).unwrap();
         }
     }
 
     pub fn register_child(&self, child: Arc<Mutex<Child>>) -> u64 {
         let key = self.next_child.fetch_add(1, Ordering::SeqCst);
         // hold the pause lock so a pause can't slip in between spawn and registration
-        let paused = self.paused.lock().unwrap();
-        if *paused {
+        let q = self.queue.state.lock().unwrap();
+        if self.is_cancelled() {
+            let _ = child.lock().unwrap().kill();
+        } else if q.paused {
             suspend(&child.lock().unwrap(), true);
         }
         self.children.lock().unwrap().insert(key, child);
-        drop(paused);
+        drop(q);
         key
     }
 
@@ -171,7 +276,7 @@ impl JobCtx {
 
 /// Runs `work` for every file (in parallel when `threads > 1`), turning each
 /// result into a status event. Panics inside `work` fail only that file.
-pub fn run_files<F>(ctx: &JobCtx, files: &[PathBuf], threads: usize, work: F) -> Summary
+pub fn run_files<F>(ctx: &JobCtx, threads: usize, work: F) -> Summary
 where
     F: Fn(usize, &Path) -> FileResult + Sync,
 {
@@ -180,12 +285,6 @@ where
     let skipped = AtomicUsize::new(0);
 
     let one = |index: usize, path: &PathBuf| {
-        ctx.wait_if_paused();
-        if ctx.is_cancelled() {
-            ctx.status(index, "cancelled", 0.0, "");
-            return;
-        }
-        ctx.status(index, "running", 0.0, "");
         let name = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -219,16 +318,19 @@ where
         }
     };
 
-    let pool = if threads > 1 {
-        rayon::ThreadPoolBuilder::new().num_threads(threads).build().ok()
-    } else {
-        None
+    let worker = || {
+        while let Some((index, path)) = ctx.queue.take(|i| ctx.status(i, "running", 0.0, "")) {
+            one(index, &path);
+            ctx.queue.completed();
+        }
     };
-    match pool {
-        Some(pool) => pool.install(|| {
-            files.par_iter().enumerate().for_each(|(i, p)| one(i, p));
-        }),
-        None => files.iter().enumerate().for_each(|(i, p)| one(i, p)),
+    if threads > 1 {
+        match rayon::ThreadPoolBuilder::new().num_threads(threads).build() {
+            Ok(pool) => { pool.broadcast(|_| worker()); }
+            Err(_) => worker(),
+        }
+    } else {
+        worker();
     }
 
     Summary {
@@ -270,8 +372,7 @@ impl JobRegistry {
             id: format!("{kind}-{n}-{}", std::process::id()),
             app: app.clone(),
             cancelled: AtomicBool::new(false),
-            paused: Mutex::new(false),
-            resumed: Condvar::new(),
+            queue: FileQueue::default(),
             children: Mutex::new(HashMap::new()),
             next_child: AtomicU64::new(0),
             last_progress: Mutex::new(HashMap::new()),

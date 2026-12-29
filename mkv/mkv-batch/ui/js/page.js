@@ -40,6 +40,7 @@ export class ToolPage {
       excludeVideoOption: tool.excludeVideoOption,
       fileFilterOption: tool.fileFilterOption,
     });
+    this.queue.currentJob = () => this.job;
     this.el = this.build();
     this.queue.render();
     tool.init?.(this);
@@ -48,7 +49,7 @@ export class ToolPage {
 
   build() {
     const tool = this.tool;
-    this.reqChip = h('button', { class: 'chip', type: 'button', hidden: true, onclick: () => this.ctx.show('settings') });
+    this.reqChip = h('button', { class: 'chip', type: 'button', hidden: true, onclick: () => this.ctx.show('settings') }, icon('settings'));
     const head = h('header', { class: 'page-head' },
       h('div', {},
         h('div', { class: 'eyebrow' }, tool.group),
@@ -102,7 +103,7 @@ export class ToolPage {
     const version = t?.version?.match(/v?(\d+(\.\d+)+)/)?.[1];
     this.reqChip.hidden = false;
     this.reqChip.className = `chip ${ok ? 'ok' : 'bad'}`;
-    this.reqChip.textContent = ok ? `${names[need]} ${version || ''}`.trim() : `${names[need]} not found · open Settings`;
+    this.reqChip.replaceChildren(icon(ok ? 'check' : 'info'), ok ? `${names[need]} ${version || ''}`.trim() : `${names[need]} not found · open Settings`);
     this.reqChip.title = t?.path || 'Set the program location in Settings';
   }
 
@@ -116,6 +117,7 @@ export class ToolPage {
   }
 
   async start() {
+    if (this.queue.scanning) await this.queue.imports;
     if (this.job) return;
     const q = this.queue;
     if (!q.items.length) { toast('Add some files first.', 'info'); return; }
@@ -131,7 +133,8 @@ export class ToolPage {
     q.setRunning(true);
     this.setRunning(true);
     try {
-      const id = await api.startJob(this.tool.job, idx.map((i) => q.items[i].path), options);
+      this.job.starting = api.startJob(this.tool.job, idx.map((i) => q.items[i].path), options);
+      const id = await this.job.starting;
       this.job.id = id;
       this.ctx.registerJob(id, this);
     } catch (e) {

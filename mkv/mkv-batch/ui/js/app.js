@@ -1,6 +1,6 @@
 // App bootstrap: navigation, job event routing, drag & drop, activity log, theme.
 import { api, listen, appWindow } from './api.js';
-import { h, icon, setIcon, toast, confirmDialog, hydrateIcons } from './ui.js';
+import { h, icon, setIcon, toast, hydrateIcons } from './ui.js';
 import { TOOLS } from './tools.js';
 import { ToolPage } from './page.js';
 import { SettingsPage } from './settings.js';
@@ -126,8 +126,8 @@ function buildNav() {
     },
   });
   document.getElementById('backupLocationControl').replaceChildren(
-    h('label', { class: 'check small', title: 'Choose where replaced originals are backed up' },
-      sameDir, h('span', {}, 'backup in same directory')),
+    h('label', { class: 'check small', title: 'Override the backup location in Settings for this session. Originals set to stay in place are unaffected.' },
+      sameDir, icon('folder'), h('span', {}, 'backup in same directory')),
   );
   const clearAfter = h('input', {
     type: 'checkbox',
@@ -140,7 +140,7 @@ function buildNav() {
   });
   document.getElementById('clearAfterControl').replaceChildren(
     h('label', { class: 'check small', title: 'Remove successfully processed files from the list when a job ends (failed files stay)' },
-      clearAfter, h('span', {}, 'clear after finish')),
+      clearAfter, icon('sweep'), h('span', {}, 'clear after finish')),
   );
 }
 
@@ -153,7 +153,7 @@ function renderToolDots() {
   const names = { mkvtoolnix: 'MKVToolNix', ffmpeg: 'ffmpeg' };
   document.getElementById('toolDots').replaceChildren(...ctx.toolStatus.map((t) =>
     h('button', { class: `tool-dot ${t.path ? 'ok' : 'bad'}`, type: 'button', title: t.version || 'Not found, click to open Settings', onclick: () => ctx.show('settings') },
-      h('i'), names[t.id])));
+      icon(t.path ? 'check' : 'info'), names[t.id])));
 }
 
 // --- drag & drop ------------------------------------------------------------------------
@@ -163,7 +163,7 @@ function setupDrop() {
   const target = () => { const p = ctx.pages[ctx.active]; return p?.handleDrop ? p : null; };
   listen('tauri://drag-enter', () => {
     const p = target();
-    if (!p || p.queue?.running) return;
+    if (!p) return;
     text.textContent = `Drop to add to ${p.tool.title}`;
     overlay.hidden = false;
   });
@@ -183,7 +183,6 @@ function setupKeys() {
     if (e.ctrlKey && e.key.toLowerCase() === 'o' && p?.queue) { e.preventDefault(); p.queue.browseFiles(); }
     if (e.ctrlKey && e.key === 'Enter' && p?.start) { e.preventDefault(); p.start(); }
     if (e.ctrlKey && e.key.toLowerCase() === 'l') { e.preventDefault(); ctx.toggleLog(); }
-    if (e.key === 'Escape') document.querySelector('.modal-overlay')?.click();
   });
 }
 
@@ -261,14 +260,6 @@ async function init() {
   ctx.show('remux');
 
   await listen('job', (e) => route(e.payload));
-  await listen('confirm-close', async () => {
-    const ok = await confirmDialog({
-      title: 'Jobs are still running',
-      text: 'Quitting cancels them. Files being written are discarded, your originals are not touched.',
-      ok: 'Cancel jobs and quit', cancel: 'Keep working', danger: true,
-    });
-    if (ok) api.forceQuit();
-  });
   setupDrop();
   setupKeys();
   ctx.refreshTools();

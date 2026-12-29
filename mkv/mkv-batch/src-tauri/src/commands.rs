@@ -1,8 +1,8 @@
 //! Everything the UI can call (`window.__TAURI__.core.invoke(name, args)`).
 
-use crate::config::{self, Settings, SettingsState, TranslateSettings};
+use crate::config::{self, Settings, SettingsState};
 use crate::jobs::{JobCtx, JobRegistry, Summary};
-use crate::{audio, files, images, langs, mkv, process, translate};
+use crate::{audio, files, images, langs, mkv, model, process, translate};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -62,11 +62,14 @@ pub struct LangItem {
     /// ISO 639-2 codes (bibliographic, terminology), used to match tracks tagged "eng", "ger"...
     alt: [&'static str; 2],
     name: &'static str,
+    translation: bool,
 }
 
 #[tauri::command]
 pub fn languages() -> Vec<LangItem> {
-    langs::LANGS.iter().map(|l| LangItem { code: l.0, alt: [l.1, l.2], name: l.3 }).collect()
+    langs::LANGS.iter().map(|l| LangItem {
+        code: l.0, alt: [l.1, l.2], name: l.3, translation: langs::translation_supported(l.0),
+    }).collect()
 }
 
 #[derive(Deserialize)]
@@ -152,9 +155,9 @@ pub async fn preset_parse(source: String, options_file: String, args: String) ->
     blocking(move || mkv::preset_args(&source, &options_file, &args)).await
 }
 
-type JobFn = fn(&JobCtx, &Settings, &[PathBuf], Value) -> Result<Summary, String>;
+type JobFn = fn(&JobCtx, &Settings, Value) -> Result<Summary, String>;
 
-fn unknown_job(_: &JobCtx, _: &Settings, _: &[PathBuf], _: Value) -> Result<Summary, String> {
+fn unknown_job(_: &JobCtx, _: &Settings, _: Value) -> Result<Summary, String> {
     Err("Unknown job type".into())
 }
 
@@ -171,8 +174,8 @@ pub fn start_job(
         return Err("No files to process".into());
     }
     let settings = state.get();
-    let list: Vec<PathBuf> = files.into_iter().map(PathBuf::from).collect();
     let ctx = registry.create(&app, &kind);
+    ctx.queue.append(files, false);
     let id = ctx.id.clone();
 
     std::thread::spawn(move || {
@@ -188,18 +191,24 @@ pub fn start_job(
             "audio" => audio::job,
             _ => unknown_job,
         };
-        let summary = run(&ctx, &settings, &list, options).unwrap_or_else(|e| {
+        let summary = run(&ctx, &settings, options).unwrap_or_else(|e| {
             // a job-level problem (missing tool, bad options): nothing was touched
             ctx.log("error", &e);
-            for i in 0..list.len() {
+            let failed = ctx.queue.close();
+            for i in 0..failed {
                 ctx.status(i, "error", 0.0, &e);
             }
-            Summary { failed: list.len(), ..Summary::default() }
+            Summary { failed, ..Summary::default() }
         });
         ctx.finish(summary);
         app.state::<JobRegistry>().remove(&ctx.id);
     });
     Ok(id)
+}
+
+#[tauri::command]
+pub fn append_job(registry: State<'_, JobRegistry>, id: String, files: Vec<String>, scanning: bool) -> bool {
+    registry.get(&id).is_some_and(|job| job.queue.append(files, scanning))
 }
 
 #[tauri::command]
@@ -287,25 +296,25 @@ pub async fn crop_preview(
 }
 
 #[tauri::command]
-pub async fn translate_models(settings: TranslateSettings) -> Result<Vec<String>, String> {
-    blocking(move || translate::list_models(&settings)).await
+pub async fn translation_status(state: State<'_, SettingsState>) -> Result<model::Status, String> {
+    let folder = state.get().translation_folder;
+    blocking(move || model::status(&folder)).await
 }
 
 #[tauri::command]
-pub async fn translate_test(settings: TranslateSettings, target: String) -> Result<String, String> {
-    blocking(move || translate::test(&settings, &target)).await
+pub async fn download_translation(app: AppHandle) -> Result<(), String> {
+    let registry = app.state::<JobRegistry>();
+    let folder = app.state::<SettingsState>().get().translation_folder;
+    let job = registry.create(&app, "download");
+    let id = job.id.clone();
+    let result = blocking(move || model::download(&job, &folder)).await;
+    registry.remove(&id);
+    result
 }
 
 #[tauri::command]
 pub fn reveal_path(path: String) {
     files::reveal(Path::new(&path));
-}
-
-/// Called after the user confirmed closing while jobs run.
-#[tauri::command]
-pub fn force_quit(app: AppHandle, registry: State<'_, JobRegistry>) {
-    registry.cancel_all();
-    app.exit(0);
 }
 
 #[tauri::command]

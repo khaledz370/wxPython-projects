@@ -84,7 +84,46 @@ pub const LANGS: &[Lang] = &[
     ("ku", "kur", "kur", "Kurdish"),
     ("la", "lat", "lat", "Latin"),
     ("eo", "epo", "epo", "Esperanto"),
+    ("ast", "ast", "ast", "Asturian"),
+    ("ba", "bak", "bak", "Bashkir"),
+    ("be", "bel", "bel", "Belarusian"),
+    ("br", "bre", "bre", "Breton"),
+    ("ceb", "ceb", "ceb", "Cebuano"),
+    ("ff", "ful", "ful", "Fulah"),
+    ("fy", "fry", "fry", "Western Frisian"),
+    ("gd", "gla", "gla", "Scottish Gaelic"),
+    ("ht", "hat", "hat", "Haitian Creole"),
+    ("ig", "ibo", "ibo", "Igbo"),
+    ("ilo", "ilo", "ilo", "Ilocano"),
+    ("jv", "jav", "jav", "Javanese"),
+    ("lb", "ltz", "ltz", "Luxembourgish"),
+    ("lg", "lug", "lug", "Luganda"),
+    ("ln", "lin", "lin", "Lingala"),
+    ("mg", "mlg", "mlg", "Malagasy"),
+    ("nso", "nso", "nso", "Northern Sotho"),
+    ("oc", "oci", "oci", "Occitan"),
+    ("or", "ori", "ori", "Odia"),
+    ("sd", "snd", "snd", "Sindhi"),
+    ("ss", "ssw", "ssw", "Swati"),
+    ("su", "sun", "sun", "Sundanese"),
+    ("tn", "tsn", "tsn", "Tswana"),
+    ("wo", "wol", "wol", "Wolof"),
+    ("xh", "xho", "xho", "Xhosa"),
+    ("yi", "yid", "yid", "Yiddish"),
 ];
+
+/// SMaLL-100 has a single Chinese target and does not cover every MKV language.
+pub fn translation_supported(code: &str) -> bool {
+    !matches!(code, "zh-Hant" | "eu" | "te" | "ku" | "la" | "eo")
+        && LANGS.iter().any(|l| l.0 == code)
+}
+
+#[test]
+fn translation_targets() {
+    assert_eq!(LANGS.iter().filter(|l| translation_supported(l.0)).count(), 100);
+    assert!(["ar", "en", "ja", "es", "fr", "hi", "zh"].iter().all(|code| translation_supported(code)));
+    assert!(!translation_supported("unknown"));
+}
 
 /// Finds a language by any of its codes or its English name (case-insensitive).
 pub fn find(token: &str) -> Option<&'static Lang> {
