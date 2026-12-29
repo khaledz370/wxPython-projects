@@ -36,7 +36,8 @@ export class SettingsPage {
           h('div', { class: 'card-head' }, h('strong', {}, 'Programs found'), h('span', { class: 'grow' }),
             h('button', { class: 'btn ghost small', type: 'button', onclick: () => ctx.refreshTools() }, icon('refresh'), 'Check again')),
           this.statusBox),
-        h('div', { class: 'card settings-card' }, this.form, this.actions)));
+        h('div', { class: 'card settings-card' }, this.form)),
+      this.actions);
   }
 
   renderForm() {

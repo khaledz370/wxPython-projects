@@ -92,7 +92,7 @@ export function toggleButton(checked, glyph, onChange = () => {}, options = {}) 
       paint();
       onChange(value, event);
     },
-  }, icon(glyph || 'check'));
+  }, h('span', { class: 'toggle-knob' }, icon(glyph || 'check')));
   const paint = () => {
     button.classList.toggle('on', value);
     button.classList.toggle('mixed', mixed);
