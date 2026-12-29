@@ -967,7 +967,7 @@ export const TOOLS = [
     id: 'translate', job: 'translate', group: 'Subtitles', label: 'Translate', icon: 'translate', requires: null,
     title: 'Translate Subtitles', startLabel: 'Translate',
     blurb: 'Translate SRT, VTT, ASS and SSA files or text tracks inside MKVs. The model detects the source language automatically and translates on this computer.',
-    accept: [...EXT.subs, ...EXT.matroska], acceptLabel: 'SRT · VTT · ASS · SSA · MKV with text subtitles',
+    accept: [...EXT.subs, 'sub', ...EXT.matroska], acceptLabel: 'SRT · VTT · ASS · SSA · MicroDVD SUB · MKV with text subtitles',
     fields: [
       { type: 'select', key: 'target', label: 'Translate to', default: 'ar',
         options: ({ langs }) => langs.filter((l) => l.translation)

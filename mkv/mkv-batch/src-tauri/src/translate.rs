@@ -171,14 +171,27 @@ fn translate_one(
         mkv_context = Some((t, info));
         (extracted, format)
     } else {
-        let format = Format::from_ext(&files::ext_of(file))
-            .ok_or("unsupported subtitle format (SRT, VTT, ASS and SSA are supported)")?;
+        let ext = files::ext_of(file);
+        let format = Format::from_ext(&ext)
+            .or_else(|| (ext == "sub").then_some(Format::Srt))
+            .ok_or("unsupported subtitle format (SRT, VTT, ASS, SSA and MicroDVD SUB are supported)")?;
         (file.to_path_buf(), format)
     };
 
     // 2. translate
     let bytes = fs::read(&sub_path).map_err(|e| format!("Can't read subtitles: {e}"))?;
-    let mut doc = subtitles::parse(&subtitles::decode(&bytes), format);
+    let microdvd = subtitles::is_microdvd(&bytes);
+    if files::ext_of(&sub_path) == "sub" && !microdvd {
+        return Ok(Outcome::Skipped(
+            "VobSub .sub is image-based and can't be translated; use its matching .idx only for muxing".into(),
+        ));
+    }
+    let text = if microdvd {
+        subtitles::decode(&subtitles::microdvd_to_srt(&bytes)?)
+    } else {
+        subtitles::decode(&bytes)
+    };
+    let mut doc = subtitles::parse(&text, format);
     let texts = doc.texts();
     if texts.is_empty() {
         return Ok(Outcome::Skipped("no subtitle lines found".into()));
@@ -197,6 +210,8 @@ fn translate_one(
     let data = subtitles::to_bytes(&doc.render());
     let target_ext = if is_mkv {
         format.ext().to_string()
+    } else if files::ext_of(file) == "sub" {
+        "srt".into()
     } else {
         files::ext_of(file)
     };
