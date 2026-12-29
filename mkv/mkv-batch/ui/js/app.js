@@ -91,9 +91,9 @@ function setupLog() {
   log.body = document.getElementById('logBody');
   log.badge = document.getElementById('logBadge');
   const showCmd = toggleButton(false, 'preset', (checked) => log.body.classList.toggle('hide-cmd', !checked), {
-    ariaLabel: 'Show commands in activity log',
+    ariaLabel: 'Show commands in activity log', label: 'show commands',
   });
-  document.getElementById('logShowCmd').replaceChildren(showCmd, h('span', {}, 'show commands'));
+  document.getElementById('logShowCmd').replaceChildren(showCmd);
   log.body.classList.add('hide-cmd');
   const toggle = (open = log.panel.hidden) => {
     log.panel.hidden = !open;
@@ -121,18 +121,16 @@ function buildNav() {
   const sameDir = toggleButton(!!ctx.settings.backupSameDir, 'folder', async (checked) => {
       ctx.settings.backupSameDir = checked;
       await ctx.saveSettings();
-    }, { ariaLabel: 'Backup in same directory', title: 'Backup in same directory' });
+    }, { ariaLabel: 'Backup in same directory', title: 'Backup in same directory', label: 'backup in same directory' });
   document.getElementById('backupLocationControl').replaceChildren(
-    h('div', { class: 'check small', title: 'Override the backup location in Settings for this session. Originals set to stay in place are unaffected.' },
-      sameDir, h('span', {}, 'backup in same directory')),
+    sameDir,
   );
   const clearAfter = toggleButton(ctx.settings.clearAfterFinish !== false, 'sweep', async (checked) => {
       ctx.settings.clearAfterFinish = checked;
       await ctx.saveSettings();
-    }, { ariaLabel: 'Clear after finish', title: 'Clear after finish' });
+    }, { ariaLabel: 'Clear after finish', title: 'Clear after finish', label: 'clear after finish' });
   document.getElementById('clearAfterControl').replaceChildren(
-    h('div', { class: 'check small', title: 'Remove successfully processed files from the list when a job ends (failed files stay)' },
-      clearAfter, h('span', {}, 'clear after finish')),
+    clearAfter,
   );
 }
 

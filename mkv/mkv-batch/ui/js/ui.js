@@ -92,7 +92,9 @@ export function toggleButton(checked, glyph, onChange = () => {}, options = {}) 
       paint();
       onChange(value, event);
     },
-  }, h('span', { class: 'toggle-knob' }, icon(glyph || 'check')));
+  },
+    h('span', { class: 'toggle-leading' }, icon(glyph || 'check'), options.label ? h('span', { class: 'toggle-label' }, options.label) : null),
+    h('span', { class: 'toggle-switch' }, h('span', { class: 'toggle-knob' })));
   const paint = () => {
     button.classList.toggle('on', value);
     button.classList.toggle('mixed', mixed);
@@ -168,9 +170,9 @@ export function renderFields(root, fields, values, onChange, ctx = {}) {
         return h('p', { class: 'field-note' }, f.text);
       case 'check': {
         const toggle = toggleButton(values[f.key], f.icon || 'check', (value) => set(f.key, value), {
-          className: 'field-toggle', title: f.label, ariaLabel: f.label,
+          className: 'field-toggle', title: f.label, ariaLabel: f.label, label: f.label,
         });
-        return h('div', { class: 'field' }, h('div', { class: 'check' }, toggle, h('span', {}, f.label, hint)));
+        return h('div', { class: 'field' }, toggle, hint);
       }
       case 'select': {
         control = h('select', { onchange: () => set(f.key, control.value) },

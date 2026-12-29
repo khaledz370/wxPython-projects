@@ -69,7 +69,7 @@ function trackEditor(page) {
         onchange: () => edit(t.selector, 'name', name.value, t.name) });
       const flag = (k) => {
         const c = toggleButton(!!val(k), 'check', (checked) => edit(t.selector, k, checked, t[k]), {
-          ariaLabel: `${t.selector} ${k}`,
+          ariaLabel: `${t.selector} ${k}`, label: k,
         });
         return h('div', { class: `te-flag ${cls(k)}` }, c);
       };
@@ -219,8 +219,8 @@ function cropPanel(page) {
   });
   const time = h('span', { class: 'muted' }, '0:00 / 0:00');
   const editorTime = h('span', { class: 'muted' }, '0:00 / 0:00');
-  const hideToggle = toggleButton(false, 'hide', () => paint(), { disabled: true, ariaLabel: 'Hide cropped area' });
-  const hideControl = h('div', { class: 'check small crop-hide-control' }, hideToggle, h('span', {}, 'Hide cropped area'));
+  const hideToggle = toggleButton(false, 'hide', () => paint(), { disabled: true, ariaLabel: 'Hide cropped area', label: 'Hide cropped area' });
+  const hideControl = h('div', { class: 'crop-hide-control' }, hideToggle);
   const meta = h('div', { class: 'preview-meta' });
   const editorMeta = h('div', { class: 'crop-editor-output preview-meta' });
   const editorInputs = {};
@@ -242,9 +242,9 @@ function cropPanel(page) {
     ['syncLeftRight', 'Synchronize Left / Right'],
     ['syncTopBottom', 'Synchronize Top / Bottom'],
   ].map(([key, label]) => {
-    const input = toggleButton(!!page.values[key], 'link', (checked) => applyEditorValue(key, checked), { ariaLabel: label });
+    const input = toggleButton(!!page.values[key], 'link', (checked) => applyEditorValue(key, checked), { ariaLabel: label, label });
     editorSyncToggles[key] = input;
-    return h('div', { class: 'check small crop-editor-sync' }, input, h('span', {}, label));
+    return h('div', { class: 'crop-editor-sync' }, input);
   });
   const editorNote = h('p', { class: 'crop-editor-note field-note', hidden: true }, 'Choose Set crop in the main panel to adjust crop values.');
   const closeButton = h('button', {
@@ -618,8 +618,9 @@ function cropSyncField(key, label) {
     render: (values, set) => {
       const input = toggleButton(!!values[key], 'link', (checked) => set(key, checked), {
         ariaLabel: `Synchronize ${label.replace(' / ', ' and ').toLowerCase()} crop values`,
+        label,
       });
-      return h('div', { class: 'check small crop-sync' }, input, h('span', {}, label));
+      return h('div', { class: 'crop-sync' }, input);
     },
   };
 }

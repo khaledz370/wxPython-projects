@@ -78,8 +78,9 @@ export class SettingsPage {
 
   updateActions() {
     const dirty = this.changed.size > 0;
+    this.actions.hidden = !dirty;
     this.saveBtn.disabled = this.discardBtn.disabled = !dirty || this.saving;
-    this.dirtyText.textContent = this.saving ? 'Saving…' : dirty ? 'Unsaved changes' : 'All changes saved';
+    this.dirtyText.textContent = this.saving ? 'Saving…' : 'Unsaved changes';
     this.dirtyText.classList.toggle('unsaved', dirty);
   }
 

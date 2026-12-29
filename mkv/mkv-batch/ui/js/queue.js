@@ -88,14 +88,14 @@ export class Queue {
   build(acceptLabel) {
     this.btnAdd = h('button', { class: 'btn small', type: 'button', onclick: () => this.browseFiles() }, icon('plus'), 'Add files');
     this.btnFolder = h('button', { class: 'btn small', type: 'button', onclick: () => this.browseFolder() }, icon('folder'), 'Add folder');
-    const rec = toggleButton(true, 'folders', (checked) => { this.recursive = checked; }, { title: 'Include subfolders', ariaLabel: 'Include subfolders' });
-    const excludeMkv = toggleButton(true, 'exclude', (checked) => { this.excludeMkv = checked; }, { title: 'Skip MKV files when adding a folder', ariaLabel: 'Exclude MKV files' });
+    const rec = toggleButton(true, 'folders', (checked) => { this.recursive = checked; }, { title: 'Include subfolders', ariaLabel: 'Include subfolders', label: 'subfolders' });
+    const excludeMkv = toggleButton(true, 'exclude', (checked) => { this.excludeMkv = checked; }, { title: 'Skip MKV files when adding a folder', ariaLabel: 'Exclude MKV files', label: 'exclude MKV' });
     const excludeMkvLabel = this.excludeMkvOption
-      ? h('div', { class: 'check small exclude-mkv', title: 'Skip MKV files when adding a folder' }, excludeMkv, h('span', {}, 'exclude MKV'))
+      ? h('div', { class: 'exclude-mkv', title: 'Skip MKV files when adding a folder' }, excludeMkv)
       : null;
-    const excludeVideo = toggleButton(true, 'exclude', (checked) => { this.excludeVideo = checked; }, { title: 'Exclude video files when importing', ariaLabel: 'Exclude video files' });
+    const excludeVideo = toggleButton(true, 'exclude', (checked) => { this.excludeVideo = checked; }, { title: 'Exclude video files when importing', ariaLabel: 'Exclude video files', label: 'exclude videos' });
     const excludeVideoLabel = this.excludeVideoOption
-      ? h('div', { class: 'check small exclude-video', title: 'Exclude video files when importing' }, excludeVideo, h('span', {}, 'exclude videos'))
+      ? h('div', { class: 'exclude-video', title: 'Exclude video files when importing' }, excludeVideo)
       : null;
 
     this.filterDot = h('span', { class: 'filter-dot', hidden: true });
@@ -181,7 +181,7 @@ export class Queue {
 
     return h('div', { class: 'card queue' },
       h('div', { class: 'q-toolbar' }, this.btnAdd, this.btnFolder,
-        h('div', { class: 'check small subfolders', title: 'Include files in subfolders when adding a folder' }, rec, h('span', {}, 'subfolders')),
+        h('div', { class: 'subfolders', title: 'Include files in subfolders when adding a folder' }, rec),
         excludeMkvLabel,
         excludeVideoLabel,
         this.btnFilter,

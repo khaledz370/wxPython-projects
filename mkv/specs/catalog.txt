@@ -10,13 +10,13 @@
 [Module] mkv-batch/src-tauri/src/images.rs: Pure Rust image converter and thumbnail generator supporting WebP, PNG, JPEG, ICO, and EXIF orientation.
 [Module] mkv-batch/src-tauri/src/audio.rs: FFmpeg audio transcoder and Lofty-powered embedded cover art manager without re-encoding.
 [Module] mkv-batch/src-tauri/src/langs.rs: Standardized language table linking BCP 47 codes, ISO 639-1, ISO 639-2/B, ISO 639-2/T, and English names.
-[Module] mkv-batch/ui/js/app.js: Frontend master controller managing navigation, drag-and-drop, theme application, and global event routing.
+[Module] mkv-batch/ui/js/app.js: Frontend master controller managing navigation, drag-and-drop, theme application, global event routing, and labeled sidebar/log switches.
 [Module] mkv-batch/ui/js/api.js: Frontend IPC bridge providing strongly typed Promise wrappers for Tauri invoke calls.
 [Module] mkv-batch/ui/js/page.js: Reusable ToolPage UI component combining options forms, action buttons, progress bars, and file queues.
-[Module] mkv-batch/ui/js/queue.js: Interactive file queue management component with extension filtering, icon-toggle multi-selection, and status tracking.
-[Module] mkv-batch/ui/js/settings.js: Global settings page renderer for paths, backup policies, parallelism, and theme with explicit draft Save/Discard controls.
+[Module] mkv-batch/ui/js/queue.js: Interactive file queue management component with extension filtering, labeled pill switches, multi-selection, and status tracking.
+[Module] mkv-batch/ui/js/settings.js: Global settings page renderer for paths, backup policies, parallelism, and theme with draft Save/Discard controls shown only for unsaved changes.
 [Module] mkv-batch/ui/js/tools.js: Tool catalog definitions, parameter descriptors, icon-toggle track editor, and crop panel.
-[Module] mkv-batch/ui/js/ui.js: DOM hyperscript helper, SVG icon catalog, notification toasts, and modal confirmation dialogs.
+[Module] mkv-batch/ui/js/ui.js: DOM hyperscript helper, SVG icon catalog, labeled pill switch renderer, notification toasts, and modal confirmation dialogs.
 [Module] mkv.pyw: Legacy monolithic wxPython application implementation providing batch MKV remuxing, cropping, audio conversion, and translation.
 [Module] mkv.py: Legacy GUI layout definition generated from wxFormBuilder v4.1 for wxPython.
 [Module] mkvCodes.py: Legacy GUI event bindings and controller logic generated from wxFormBuilder v3.10.

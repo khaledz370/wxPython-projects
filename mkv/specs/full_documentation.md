@@ -729,7 +729,7 @@ ui.js, api.js.
 Global application settings view component.
 
 #### Summary
-Renders configuration options: MKVToolNix and FFmpeg paths, full-width original-file, backup-icon, and theme tabs, backup directory, startup model loading toggle, and concurrency. Boolean controls use theme-colored pill switches with icons. Changes remain in a draft until Save or Discard; those actions stay in an opaque footer below the settings scroll area.
+Renders configuration options: MKVToolNix and FFmpeg paths, full-width original-file, backup-icon, and theme tabs, backup directory, startup model loading toggle, and concurrency. Boolean controls use theme-colored pill switches with icons to the left of their labels. Changes remain in a draft until Save or Discard; the opaque footer appears only while the draft differs from saved settings and hides again when changes are reverted, saved, or discarded.
 
 #### Technical Details
 ES6 class `SettingsPage`. Tracks changed values in a draft, persists them through `api.saveSettings()` only when Save is clicked, and restores persisted values when Discard is clicked.
@@ -754,7 +754,7 @@ Defines metadata and parameter schemas for all 9 application tools: Remux, Track
 ES6 module exporting `TOOLS`, `EXT`. The Translate panel reports model loading and loaded state and provides Load/Unload controls. Implements track editor, crop panel, and sidecar preview components.
 
 #### Business Logic
-Maps parameter names between frontend camelCase and backend snake_case. Enforces input validation (e.g. valid crop integers, non-negative numbers). Uses theme-colored pill switches with icons instead of checkbox controls for boolean preferences and selections. Failed queue messages open the activity log when clicked.
+Maps parameter names between frontend camelCase and backend snake_case. Enforces input validation (e.g. valid crop integers, non-negative numbers). Uses theme-colored pill switches with icons positioned to the left of their labels instead of checkbox controls for boolean preferences and selections. Failed queue messages open the activity log when clicked.
 
 #### Dependencies
 api.js, ui.js.
