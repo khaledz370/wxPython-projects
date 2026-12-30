@@ -110,3 +110,4 @@ Documentation ready in /specs
 - [2026-12-29] Updated local translation worker lifecycle, Load/Unload IPC controls, status reporting, and page-state persistence; existing processed-file counts remain unchanged.
 - [2026-12-29] Added default-off model auto-load preference, explicit settings Save/Discard, full-width settings tabs, and clickable failed queue messages that open the activity log.
 - [2026-12-29] Restored checkboxes for queue file selection while keeping labeled pill switches for settings/import preferences; Settings Save/Discard hides when its draft matches saved values. Existing processed-file counts remain unchanged.
+- [2026-12-30] Fresh app launches now open the first tool page while WebView reloads retain the current page. Existing processed-file counts remain unchanged.

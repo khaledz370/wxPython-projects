@@ -675,7 +675,7 @@ Frontend application orchestrator, router, and event manager.
 Bootstraps the UI, initializes navigation sidebar, registers ToolPage instances for all 9 tools and SettingsPage, routes backend job events, manages the activity log drawer with an icon toggle for command visibility, handles window-wide file drag-and-drop, and applies theme changes.
 
 #### Technical Details
-ES6 module managing application context `ctx`. Binds keyboard shortcuts and stores the active page in localStorage so a WebView refresh restores the same page. Listens to Tauri job events and maintains a circular memory buffer of 3,000 log lines.
+ES6 module managing application context `ctx`. Binds keyboard shortcuts and stores the active page in localStorage so a WebView refresh restores the same page; a fresh app launch always opens the first tool page (`remux`). Listens to Tauri job events and maintains a circular memory buffer of 3,000 log lines.
 
 #### Business Logic
 Queues early job events if they arrive before `start_job` returns the job ID. Shows confirmation modal when backend requests close confirmation.

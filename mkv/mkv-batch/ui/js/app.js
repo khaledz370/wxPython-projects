@@ -248,7 +248,10 @@ async function init() {
   pagesRoot.append(ctx.pages.settings.el);
 
   let activePage = 'remux';
-  try { activePage = localStorage.getItem('mkvbatch.activePage') || activePage; } catch {}
+  const navigation = performance.getEntriesByType('navigation')[0];
+  if (navigation?.type === 'reload') {
+    try { activePage = localStorage.getItem('mkvbatch.activePage') || activePage; } catch {}
+  }
   ctx.show(activePage);
 
   await listen('job', (e) => route(e.payload));
